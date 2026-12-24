@@ -19,7 +19,24 @@ if WBF == nil then
   for g in string.gmatch("@FUEL@", "%d+") do burners[tonumber(g)] = true end
   local services = table.pack()
   for g in string.gmatch("@SERVICES@", "%d+") do services[tonumber(g)] = true end
+  local events = table.pack()
+  for g, v in string.gmatch("@EVENTS@", "(%d+)=(%d+)") do events[tonumber(g)] = 1 - tonumber(v) / 100 end
   local cache = table.pack()
+
+  -- full rate including boosts, but without what an incident takes away for a while: illness, unrest, fire, danger nearby
+  local function percent(e) return (try(function() return tonumber((string.match(e.ProductivityIncrease, "%d+"))) end) or 0) / 100 end
+  local function boost(f)
+    local up, part, rest = 1 + (try(function() return f.ProductivityUpgrade end) or 0), 1, 1
+    for _, e in pairs(try(function() return f:GetProductivityUpgradeList(true) end) or table.pack()) do
+      local left = try(function() return events[e.Guid] end)
+      if left then part = part * left else rest = rest * (1 - percent(e)) end
+    end
+    if part > 0 then return up / part end
+    -- nothing is left of the boosts, so add them up the way the game's own tooltip lists them; lasting losses stay in
+    up = 1 + (try(function() return f.BoostedModuleProductivity end) or 0)
+    for _, e in pairs(try(function() return f:GetProductivityUpgradeList(false) end) or table.pack()) do up = up + percent(e) end
+    return up * rest
+  end
 
   -- factories: only those of the area, count: houses per type; both are looked up if they are not given
   WBC = function(area, factories, count)
@@ -35,8 +52,8 @@ if WBF == nil then
         local f = o.Factory
         local base = 60000 / f.CycleTime
         local cur, avg, max = base * f.CurrentProductivity, base * f.Productivity, 0
-        -- "possible" is the full rate including boosts, also for paused or understaffed buildings
-        max = base * (1 + (try(function() return f.ProductivityUpgrade end) or 0))
+        -- "possible" is the full rate including boosts, also for paused, understaffed or ill buildings
+        max = base * boost(f)
         if f.RelativeCycleTime > 0 then max = math.max(max, 60000 / f.RelativeCycleTime) end
         if try(function() return o.Pausable.IsPaused end) == true then cur = 0 avg = 0 end
         for _, p in pairs(Static.Factory.GetOutputs(o.GUID)) do
@@ -49,9 +66,10 @@ if WBF == nil then
         end
         local fuel = burners[o.GUID] and try(function() return f.FuelDurationPerTon end) or 0
         if fuel > 0 then
-          local burn = 60000 / fuel
-          add(c.con, 2085, burn * math.min(1, cur / max)) add(c.conMax, 2085, burn)
-          add(c.flow, 2085, -burn * math.min(1, avg / max))
+          -- coal burns by time, not by output: compare with the rate that is possible right now, incidents included
+          local burn, rate = 60000 / fuel, base * (1 + (try(function() return f.ProductivityUpgrade end) or 0))
+          add(c.conMax, 2085, burn)
+          if rate > 0 then add(c.con, 2085, burn * math.min(1, cur / rate)) add(c.flow, 2085, -burn * math.min(1, avg / rate)) end
         end
       end)
     end

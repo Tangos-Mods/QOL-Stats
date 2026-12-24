@@ -52,6 +52,6 @@ Hol dir die Mod von [mod.io](https://mod.io/g/anno-117-pax-romana/m/qol-stats-ta
 
 ## Lizenz
 
-[GPL-3.0](LICENSE), Copyright (c) 2026 Pankraz01 (Tango). Du darfst die Mod nutzen, ändern und weitergeben. Wer eine geänderte Fassung weitergibt, muss ihren Quellcode unter derselben Lizenz offenlegen.
+[GPL-3.0](LICENSE), Copyright (c) 2026 Pankraz01 (Tango). Du darfst die Mod nutzen, ändern und weitergeben. Wer sie weitergibt, ob geändert oder nicht, muss das unter derselben Lizenz tun und den Quellcode zugänglich machen.
 
 Das ist ein Fanprojekt, nicht von Ubisoft hergestellt, unterstützt oder empfohlen. Anno und die Bilder daraus, auch in den Screenshots, gehören Ubisoft und fallen nicht unter diese Lizenz.

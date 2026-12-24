@@ -43,8 +43,22 @@ def services(path):
     return ','.join(re.search(r'<GUID>(\d+)', a).group(1) for a in re.findall(r'<Asset>(.*?)</Asset>', text, re.S)
                     if re.search(r'<Product>(?:(?!</Product>).)*<IsAbstract>1', a, re.S))
 
+def events(path):
+    """buff=loss in percent: what incidents take from production buildings for a while."""
+    assets = {}
+    for a in re.findall(r'<Asset>(.*?)</Asset>', open(path, encoding='utf-8').read(), re.S):
+        g = re.search(r'<GUID>(\d+)', a)
+        if g: assets[g.group(1)] = a
+    out = []
+    for guid, a in assets.items():
+        base = re.search(r'<BaseAssetGUID>(\d+)', a)          # infections that spread inherit their loss
+        if base: a += assets.get(base.group(1), '')
+        loss = re.search(r'<ProductivityUpgrade>\s*<Value>-(\d+)</Value>\s*<Percental>1', a)
+        if loss and re.search(r'<Template>IncidentInfection<|<SourceCategory>(Threat|MajorIncident|Volcano)<', a): out.append(guid + '=' + loss.group(1))
+    return ','.join(out)
+
 calc = ((ROOT / 'src/calc.lua').read_text(encoding='utf-8')
-        .replace('@HOUSES@', house_table(sys.argv[1])).replace('@FUEL@', fuel_users(sys.argv[1])).replace('@SERVICES@', services(sys.argv[1])))
+        .replace('@HOUSES@', house_table(sys.argv[1])).replace('@FUEL@', fuel_users(sys.argv[1])).replace('@SERVICES@', services(sys.argv[1])).replace('@EVENTS@', events(sys.argv[1])))
 inline = ' '.join(l.strip() for l in calc.splitlines() if l.strip() and not l.strip().startswith('--'))
 assert not re.search(r'[{}~]', inline), 'braces and tildes have a meaning in tooltip expressions'
 
@@ -112,9 +126,10 @@ write('mod/qol-stats-tango/data/infotips/export.bin.xml', '<ModOps>\n' + '\n'.jo
 write('mod/qol-stats-tango/data/base/config/export/assets.xml',
       f'<ModOps>\n<ModOp Type="addNextSibling" GUID="115266">\n<Asset><Template>Text</Template><Values><Standard><GUID>{LABEL}</GUID>'
       f'<Name>QOL Stats Label</Name></Standard><Text><OasisId>{BALANCE_TEXT}</OasisId></Text></Values></Asset>\n</ModOp>\n</ModOps>\n')
+write('mod/qol-stats-tango/LICENSE.txt', 'QOL Stats (Tango). Copyright (c) 2026 Pankraz01 (Tango). Source: https://github.com/Tangos-Mods/QOL-Stats\n\n' + (ROOT / 'LICENSE').read_text(encoding='utf-8'))
 setup = {'RequiresNewGame': False, 'SafeToRemove': True, 'Multiplayer': True, 'Campaign': True}
 write('mod/qol-stats-tango/modinfo.json', json.dumps({
-    'Anno': 8, 'Version': '1.0.0', 'ModID': 'qol-stats-tango', 'Difficulty': 'unchanged',
+    'Anno': 8, 'Version': '1.0.1', 'ModID': 'qol-stats-tango', 'Difficulty': 'unchanged',
     'Category': {'English': 'UI', 'German': 'Oberfläche'},
     'ModName': {'English': 'QOL Stats (Tango)', 'German': 'QOL Stats (Tango)'},
     'Description': {

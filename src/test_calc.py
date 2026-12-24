@@ -117,7 +117,33 @@ run('for i, o in ipairs(objs) do if o.GUID == 5945 then o.Factory.CurrentProduct
 check('no workers', show('25000151', pause % ('false', 0)), '1 | 0/12 | 0/0 | 0 | 0 | 2174 | 0')
 run('for i, o in ipairs(objs) do if o.GUID == 5976 then o.Factory.RelativeCycleTime = 25210 o.Factory.ProductivityUpgrade = 0.4 o.Factory.CurrentProductivity = 1 end end Language.TextLanguage = 1 GameClock.PlayTime = GameClock.PlayTime + 9000')
 check('boosted lumberjacks with a thinned forest keep their full rate', show('25000151', 'Selection.Object = objs[1] RefGuid = 2077 '), f'1 | 12/16,8 | 0/12 | {G}+12</font> | – | 2077 | 0')
-check('cached between frames', run('local n = calls for i = 1, 50 do WBF(1, 2077) end return tostring(calls - n)'), '0')
+# incidents: "possible" keeps the full rate, other losses still count
+def event(guid, up, lasting='', boosts='', now=0.5):
+    listed = lambda s: ', '.join(f'{{Guid = {g}, ProductivityIncrease = "{t}"}}' for g, t in (x.split('=') for x in s.split(',') if x))
+    run(f'for i, o in ipairs(objs) do if o.GUID == 5976 and o.Area == areas[8515] then o.Factory.RelativeCycleTime = 60000 o.Factory.CurrentProductivity = {now} o.Factory.ProductivityUpgrade = {up} '
+        f'o.Factory.GetProductivityUpgradeList = function(_, m) if m then return {{{listed(guid)}}} end return {{{listed(boosts)}}} end end end GameClock.PlayTime = GameClock.PlayTime + 9000')
+    return show('25000020', 'Area.Current = areas[8515] RefGuid = 5976 ').split(' | ')[1]
+check('illness', event('24207=-50 %', -0.5), '3/6')
+check('boost of 20 % and danger nearby', event('30811=-25 %', -0.1, now=0.9), '5,4/7,2')
+check('illness and danger nearby', event('24207=-50 %,30811=-25 %', -0.625, now=0.375), '2,3/6')
+check('fire, boost of 20 and 40 %', event('23870=-100 %', -1, boosts='1=+20 %,2=+40 %', now=0), '0/9,6')
+check('plague, a spreading illness', event('87505=-50 %', -0.5), '3/6')
+check('inferno, a spreading fire', event('87503=-100 %', -1, now=0), '0/6')
+check('fire under an edict', event('87473=-20 %,23870=-100 %', -1, now=0), '0/4,8')
+run('for i, o in ipairs(objs) do o.Factory.BoostedModuleProductivity = 0.5 end')
+check('fire, boosted fields', event('23870=-100 %', -1, now=0), '0/9')
+run('for i, o in ipairs(objs) do o.Factory.BoostedModuleProductivity = nil end')
+check('an edict is no incident', event('87473=-20 %', -0.2, now=0.8), '4,8/4,8')
+check('illness under an edict', event('87473=-20 %,24207=-50 %', -0.6, now=0.4), '2,4/4,8')
+def burner(guid, up, now):
+    return run(f'for i, o in ipairs(objs) do if o.GUID == 5472 then o.Factory.ProductivityUpgrade = {up} o.Factory.CurrentProductivity = {now} o.Factory.GetProductivityUpgradeList = function(_, m) return m and {{{{Guid = {guid}, ProductivityIncrease = "x"}}}} or {{}} end end end '
+               'local c = WBC(areas[8515]) return string.format("%.2f/%.2f", c.con[2085] or 0, c.conMax[2085])')
+check('coal: an ill burner still burns all the time', burner(24207, -0.5, 0.5), '1.50/1.50')
+check('coal: an ill burner with half its workers', burner(24207, -0.5, 0.25), '0.75/1.50')
+check('coal: a burning one uses none', burner(23870, -1, 0), '0.00/1.50')
+run('for i, o in ipairs(objs) do if o.GUID == 5472 then o.Factory.GetProductivityUpgradeList = nil o.Factory.ProductivityUpgrade = 0 o.Factory.CurrentProductivity = 1 end end')
+run('for i, o in ipairs(objs) do if o.GUID == 5976 then o.Factory.GetProductivityUpgradeList = nil o.Factory.ProductivityUpgrade = 0.4 o.Factory.RelativeCycleTime = 25210 o.Factory.CurrentProductivity = 1 end end Area.Current = areas[8451] Selection.Object = objs[1] GameClock.PlayTime = GameClock.PlayTime + 9000')
+check('cached between frames', run('WBF(1, 2077) local n = calls for i = 1, 50 do WBF(1, 2077) end return tostring(calls - n)'), '0')
 print(run('local t = os.clock() for i = 1, 200 do GameClock.PlayTime = GameClock.PlayTime + 5000 WBF(1, 2077) end return string.format("%.2f ms per refresh", (os.clock() - t) * 5)'))
 
 import time; t = time.perf_counter()
