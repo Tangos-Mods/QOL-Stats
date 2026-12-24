@@ -1,0 +1,126 @@
+"""Runs every tooltip expression of the built mod against a mock of the game. Needs a lua51.dll: the one of OBS Studio is used,
+or the file named in the environment variable LUA_DLL."""
+import ctypes, os, pathlib, re, sys
+import xml.etree.ElementTree as ET
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+L = ctypes.CDLL(os.environ.get('LUA_DLL', r'C:\Program Files\obs-studio\bin\64bit\lua51.dll'))
+L.luaL_newstate.restype = ctypes.c_void_p
+L.lua_tolstring.restype = ctypes.c_char_p
+L.lua_tolstring.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+for f in ('luaL_openlibs',): getattr(L, f).argtypes = [ctypes.c_void_p]
+L.luaL_loadstring.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+L.lua_pcall.argtypes = [ctypes.c_void_p] + [ctypes.c_int] * 3
+L.lua_settop.argtypes = [ctypes.c_void_p, ctypes.c_int]
+st = L.luaL_newstate(); L.luaL_openlibs(st)
+def run(code):
+    bad = L.luaL_loadstring(st, code.encode()) or L.lua_pcall(st, 0, 1, 0)
+    r = L.lua_tolstring(st, -1, None); L.lua_settop(st, 0)
+    if bad: raise SystemExit('Lua error: ' + (r or b'?').decode()[:400])
+    return (r or b'').decode()
+
+# island, building, count, Productivity sum, CurrentProductivity sum, CycleTime, RelativeCycleTime, output, input, uses fuel  (log 23:32:22)
+FAC = [(8451,5976,6,6.9367,8.4,30000,21428,2077,0,0),(8451,5945,6,6,6,30000,30000,2174,2077,0),(8451,5278,4,4,4,45000,45000,2097,0,0),
+       (8451,5947,6,3.74,3,60000,60000,2176,2102,1),(8451,5605,4,.34,4,120000,120000,2156,2129,1),(8451,5977,4,3.385,2.52,30000,21428,2085,0,0),
+       (8515,5976,3,3,3,30000,30000,2077,0,0),(8515,5472,3,3,3,60000,60000,2129,2079,1)]
+HOUSE = [(8451,6475,52,10),(8451,6414,226,2),(8515,6414,59,0),(8515,6475,18,0)]
+mock = '''
+table.pack = function(...) return {n = select('#', ...), ...} end
+objs, houses = {}, {}
+local stock = {[2077] = {200, 200, 0}, [2174] = {150, 200, 0}, [2097] = {0, 200, -1}, [2088] = {10, 200, 3}, [2085] = {149, 150, 0}, [2097] = {0, 200, -1}}
+areas = {}
+for _, id in ipairs({8451, 8515, 1}) do areas[id] = {ID = id, IsOwnedByCurrentParticipant = id > 1, HasAreaEconomy = true, Economy = {
+  GetStorageTrend = function(_, g) return (stock[g] or {0, 0, 0})[3] end,
+  GetStorageAmount = function(_, g) return (stock[g] or {0, 0, 0})[1] end,
+  GetStorageCapacity = function(_, g) return (stock[g] or {0, 200, 0})[2] end,
+  GetSatisfaction = function(_, pop, g) return g == 2097 and 0.8 or 1 end,
+  GetIsDistributionPaused = function() return false end}} end
+researched = false Unlock = {IsUnlocked = function(_, g) if g == 71187 then return researched end return true end} posts = {[11] = {SessionGuid = 1, Position2D = {x = 0, y = 0}}, [12] = {SessionGuid = 1, Position2D = {x = 500, y = 0}}, [13] = {SessionGuid = 2, Position2D = {x = 100, y = 0}}}
+Area = {Current = areas[8451]} Selection = {Object = nil}
+Properties = {Factory7 = 1, Residence7 = 2} areas[8451].KontorID = 11 areas[8515].KontorID = 12 areas[1].KontorID = 13 Participants = {GetCurrentParticipantGUID = 41, ControlledAreaList = {areas[8451], areas[8515], areas[1]}}
+ToolOneHelper = {IsShip = function(_, g) return g == 1 end}
+GameClock = {PlayTime = 1000} scene = '' InfoTip = {CheckInfoTipSource = function(_, n) return n == scene end} Language = {TextLanguage = 1}
+datasets = {DifficultyCategory = {NeedConsumption = 8}}
+GameSetup = {CurrentGameSetup = {GetDifficultyCategoryValue = function() return 1 end}}
+outputs = {}
+Static = {Factory = {GetOutputs = function(g) return outputs[g] end}}
+calls = 0
+Scripts = {GetObjectGroupByProperty = function(_, p) calls = calls + 1 return p == 1 and objs or houses end, GetObject = function(_, id) return posts[id] end}
+'''
+for a, g, n, avg, cur, cyc, rel, out, inp, fuel in FAC:
+    mock += (f'outputs[{g}] = {{{{Product = {{Guid = {out}}}, Amount = 1}}}} for i = 1, {n} do objs[#objs+1] = {{GUID = {g}, IsBlueprint = false, Area = areas[{a}], Pausable = {{IsPaused = false}},'
+             f'Factory = {{CycleTime = {cyc}, RelativeCycleTime = {rel}, Productivity = {avg / n}, CurrentProductivity = {cur / n}, FuelDurationPerTon = 120000,'
+             f'Inputs = {{{f"{{Product = {{Guid = {inp}}}, Amount = 1}}" if inp else ""}}}}}}} end\n')
+for a, g, n, empty in HOUSE:
+    mock += f'for i = 1, {n} do houses[#houses+1] = {{GUID = {g}, IsBlueprint = false, Area = areas[{a}], Residence = {{IsAbandoned = i <= {empty}}}, Health = {{IsRuinStateActive = false}}}} end\n'
+run(mock)
+
+root = ET.parse(ROOT / 'mod/qol-stats-tango/data/infotips/export.bin.xml').getroot()
+src = {}
+for op in root.findall('ModOp')[1:]:
+    tip = re.search(r"Guid='(\d+)'", op.get('Path')).group(1)
+    src.setdefault(tip, []).extend(s.text for s in op.iter('Source'))
+def show(tip, setup, nth=0):
+    return run(setup + f' local r = {src[tip][nth]} local t = {{}} for i = 1, 7 do t[i] = tostring(r[i]) end return table.concat(t, " | ")')
+fails = 0
+def check(name, got, want):
+    global fails
+    ok = got == want; fails += not ok
+    print('ok  ' if ok else 'FAIL', name, '->', got, '' if ok else f'(expected {want})')
+G, R = "<font color='#6FCF5F'>", "<font color='#E05A4A'>"
+sel = lambda i, o=1: f'Selection.Object = objs[{i}]; Selection.Object.Area = areas[{o}] ' if o == 1 else f'Selection.Object = objs[{i}] '
+check('materials before first block', show('25000208', sel(7, 0), 1), '0 |  |  |  |  | 0 | 0')
+check('planks in sawmill', show('25000208', 'RefGuid = 2174 '), f'1 | 12/12 | 0/0 | {G}+12</font> | -12 | 2174 | 0')
+check('  raw material 1', show('25000208', '', 1), f'1 | 16,8/16,8 | 12/12 | {G}+4,8</font> | – | 2077 | 1')
+check('  raw material 2', show('25000208', '', 2), '0 |  |  |  |  | 0 | 0')
+check('wood in sawmill', show('25000206', 'RefGuid = 2077 '), f'1 | 16,8/16,8 | 12/12 | {G}+4,8</font> | – | 2077 | 0')
+check('cockles in house', show('25000205', 'Selection.Object = houses[1] ProductGuid = 2097 '), f'1 | 5,3/5,3 | 6,4/6,4 | {R}-1,1</font> | -1 | 2097 | 0')
+check('garum, need not researched', show('25000205', 'ProductGuid = 2139 '), '2 | 0/0 | 0/0 | 0 | 0 | 2139 | 0')
+garum = show('25000205', 'researched = true GameClock.PlayTime = GameClock.PlayTime + 9000 ProductGuid = 2139 ')
+check('garum, need researched', str(garum.startswith('1 | 0/0 | ') and '0/0 | 0/0' not in garum), 'True')
+run('researched = false GameClock.PlayTime = GameClock.PlayTime + 9000')
+check('trade good', show('25000151', 'RefGuid = 2088 '), '2 | 0/0 | 0/0 | 0 | +3 | 2088 | 0')
+check('market in a house: a service, no rows', show('25000205', 'Selection.Object = houses[1] ProductGuid = 2671 '), '0 |  |  |  |  | 2671 | 0')
+check('coal', show('25000151', 'RefGuid = 2085 '), f'1 | 5/11,2 | 3,5/5 | {G}+1,5</font> | – | 2085 | 0')
+run('economy8515 = areas[8515].Economy')
+storage = 'areas[8515].Economy = setmetatable({GetStorageTrend = function() return %s end, GetStorageAmount = function() return %s end, GetStorageCapacity = function() return 150 end}, {__index = areas[8451].Economy}) Selection.Object = {GUID = 5976, Area = areas[8515]} RefGuid = 2077 '
+row = lambda trend, amount: show('25000151', storage % (trend, amount)).split(' | ')[4]
+check('full storage hides a false import', row(9, 150), '–')
+check('almost full storage too', row(9, 145), '–')
+check('import with room left', row(9, 80), '+3')
+check('export with room left', row(2, 80), '-4')
+check('difference below 1 is only rounding', row(6.9, 80), '0')
+run('areas[8515].Economy = economy8515')
+check('build menu, other island', show('25000020', 'Selection.Object = objs[1] Area.Current = areas[8515] RefGuid = 5976 '), f'1 | 6/6 | 0/0 | {G}+6</font> | – | 2077 | 0')
+check('shortage with a full storage is not red', show('25000151', storage % (0, 150) + 'RefGuid = 2079 ').split(' | ')[3], '-3')
+check('shortage with room left is red', show('25000151', storage % (0, 80) + 'RefGuid = 2079 ').split(' | ')[3], f'{R}-3</font>')
+run('areas[8515].Economy = economy8515')
+check('foreign island', show('25000151', 'Selection.Object = {Area = areas[1]} RefGuid = 2077 '), '0 |  |  |  |  | 2077 | 0')
+check('English decimals', show('25000151', 'Language.TextLanguage = 0 GameClock.PlayTime = 9000 Selection.Object = houses[1] RefGuid = 2097 '), f'1 | 5.3/5.3 | 6.4/6.4 | {R}-1.1</font> | -1 | 2097 | 0')
+def ship(x, scene='TransferGoods', session=1):
+    return (f'scene = "{scene}" Area.Current = areas[8451] RefGuid = 2077 Selection.Object = setmetatable({{GUID = 1, SessionGuid = {session}, Position2D = {{x = {x}, y = 0}}}}, '
+            '{__index = function() error("Weak reference to CConstructionArea was null.") end}) ')
+run('Language.TextLanguage = 1')
+GONE = '0 |  |  |  |  | 2077 | 0'
+check('transfer: nearest trading post is 8515, not the island in view', show('25000151', ship(400), 1), f'1 | 6/6 | 0/0 | {G}+6</font> | – | 2077 | 0')
+check('transfer: nearest trading post is 8451', show('25000151', ship(90), 1), f'1 | 16,8/16,8 | 12/12 | {G}+4,8</font> | – | 2077 | 0')
+run('cargo = {HoveredIndex = -1, FocusedIndex = -1} ui = {Scenes = {TransferGoods = {SceneData = {ShipInventoryData = {Cargo = cargo}}}}}')
+check('transfer: mouse on the island side', show('25000151', ship(400), 1), f'1 | 6/6 | 0/0 | {G}+6</font> | – | 2077 | 0')
+check('transfer: mouse on the ship side, no rows', show('25000151', 'cargo.HoveredIndex = 0 ' + ship(400), 1)[:2], '0 ')
+check('transfer: gamepad on the ship side, no rows', show('25000151', 'cargo.HoveredIndex = -1 cargo.FocusedIndex = 2 ' + ship(400), 1)[:2], '0 ')
+run('cargo.FocusedIndex = -1')
+check('transfer: post in another province is ignored', show('25000151', ship(100), 1), f'1 | 16,8/16,8 | 12/12 | {G}+4,8</font> | – | 2077 | 0')
+check('ship cargo window: no rows', show('25000151', ship(90, 'OMShipUnit'), 1), GONE)
+check('trading post window: no second block', show('25000151', 'scene = "OMKontorWarehouse" Selection.Object = objs[1] ', 1), GONE)
+pause = 'for i, o in ipairs(objs) do if o.GUID == 5945 then o.Pausable.IsPaused = %s o.Factory.RelativeCycleTime = %d end end GameClock.PlayTime = GameClock.PlayTime + 9000 RefGuid = 2174 '
+check('paused sawmills', show('25000151', pause % ('i % 2 == 0', 30000)), f'1 | 6/12 | 0/0 | {G}+6</font> | -6 | 2174 | 0')
+run('for i, o in ipairs(objs) do if o.GUID == 5945 then o.Factory.CurrentProductivity = 0 o.Factory.Productivity = 0 end end')
+check('no workers', show('25000151', pause % ('false', 0)), '1 | 0/12 | 0/0 | 0 | 0 | 2174 | 0')
+run('for i, o in ipairs(objs) do if o.GUID == 5976 then o.Factory.RelativeCycleTime = 25210 o.Factory.ProductivityUpgrade = 0.4 o.Factory.CurrentProductivity = 1 end end Language.TextLanguage = 1 GameClock.PlayTime = GameClock.PlayTime + 9000')
+check('boosted lumberjacks with a thinned forest keep their full rate', show('25000151', 'Selection.Object = objs[1] RefGuid = 2077 '), f'1 | 12/16,8 | 0/12 | {G}+12</font> | – | 2077 | 0')
+check('cached between frames', run('local n = calls for i = 1, 50 do WBF(1, 2077) end return tostring(calls - n)'), '0')
+print(run('local t = os.clock() for i = 1, 200 do GameClock.PlayTime = GameClock.PlayTime + 5000 WBF(1, 2077) end return string.format("%.2f ms per refresh", (os.clock() - t) * 5)'))
+
+import time; t = time.perf_counter()
+for _ in range(100): show('25000208', 'RefGuid = 2174 ')
+print(f'{(time.perf_counter() - t) * 10:.2f} ms to compile and evaluate a tooltip expression')
+sys.exit(fails)

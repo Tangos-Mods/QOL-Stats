@@ -1,0 +1,64 @@
+# QOL Stats (Tango)
+
+Hover a good and see at once whether your island makes enough of it. No need to open the statistics screen. *[Deutsche Anleitung](README.de.md)*
+
+![What the rows show](docs/1-what-the-rows-show.png)
+
+## What the rows show (per minute, this island only)
+
+- **Gear:** production, current / possible
+- **Shop:** consumption, current / possible
+- **Balance:** current production minus current consumption, green for a surplus, red for a shortage (not red while the storage is full)
+- **Ship:** what comes in or goes out through trade and shipping
+
+"Possible" means every building runs at full output. Paused buildings and buildings without workers count here too.
+
+## Where to find it
+
+- Product and raw materials in a production building's window
+- Needs in a residence's window
+- Goods in the trading post and warehouses
+- Goods transfer between a ship and an island (on the island's side)
+- Production buildings in the construction menu
+
+![Trading post](docs/2-trading-post.png)
+
+![Residence](docs/3-residence.png)
+
+![Production building](docs/4-production-building.png)
+
+![Construction menu](docs/5-construction-menu.png)
+
+![Goods transfer](docs/6-goods-transfer.png)
+
+## Good to know
+
+- The import value is an average over 20 minutes of game time, in whole numbers. Construction costs count as goods going out. Less than 1 per minute shows as 0, and "–" appears when the storage is almost full.
+- Boosts that change what residences consume, and extra goods from boosts, are not included.
+- While the game is paused, the numbers do not update.
+- The mod only reads values and does not change gameplay.
+
+## Multiplayer
+
+Anno 117 requires all players to use the same mods in the same version, so it is not enough if only one player has it. Not yet tested in multiplayer.
+
+## Installation
+
+Get the mod from [mod.io](https://mod.io/g/anno-117-pax-romana/m/qol-stats-tango), then restart the game. By hand: copy the folder `mod/qol-stats-tango` of this repository into `Documents\Anno 117 - Pax Romana\mods`.
+
+## Build it yourself
+
+```
+python src/build.py <assets.xml>      # the game's assets.xml, taken from its .rda archives
+python src/test_calc.py               # checks the results against a mock of the game, needs a lua51.dll
+```
+
+The calculation is in [src/calc.lua](src/calc.lua). The files in `mod` are generated from it.
+
+## See also
+
+[Live Stats Dashboard](https://github.com/Tangos-Mods/Live-Stats-Dashboard) shows the goods of your island on your second monitor.
+
+## Licence
+
+[MIT](LICENSE). This is a fan project, not made, supported or endorsed by Ubisoft. Anno and its pictures belong to Ubisoft.

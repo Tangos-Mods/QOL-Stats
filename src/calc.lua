@@ -1,0 +1,163 @@
+if WBF == nil then
+  local function try(f) local ok, v = pcall(f) if ok then return v end return nil end
+  local function add(t, k, v) t[k] = (t[k] or 0) + v end
+
+  local houses = table.pack()
+  for house, pop, list in string.gmatch("@HOUSES@", "(%d+):(%d+):([^;]+)") do
+    local h = table.pack()
+    h.pop = tonumber(pop)
+    h.rates = table.pack()
+    h.locks = table.pack()
+    for p, r, need in string.gmatch(list, "(%d+)=([%d.-]+)/?(%d*)") do
+      h.rates[tonumber(p)] = tonumber(r)
+      h.locks[tonumber(p)] = tonumber(need)
+    end
+    houses[tonumber(house)] = h
+  end
+  local factors = table.pack(1, 1.25, 1.5, 1.75)
+  local burners = table.pack()
+  for g in string.gmatch("@FUEL@", "%d+") do burners[tonumber(g)] = true end
+  local services = table.pack()
+  for g in string.gmatch("@SERVICES@", "%d+") do services[tonumber(g)] = true end
+  local cache = table.pack()
+
+  -- factories: only those of the area, count: houses per type; both are looked up if they are not given
+  WBC = function(area, factories, count)
+    local id = tostring(area.ID)
+    local c = table.pack()
+    for _, k in ipairs(table.pack("gen", "genMax", "con", "conMax", "flow")) do c[k] = table.pack() end
+    local owner = Participants.GetCurrentParticipantGUID
+
+    for _, o in pairs(factories or Scripts:GetObjectGroupByProperty(Properties.Factory7, owner)) do
+      pcall(function()
+        if o.IsBlueprint or not (factories or tostring(o.Area.ID) == id) then return end
+        if try(function() return o.Pausable.IsPausedByRuin end) == true then return end
+        local f = o.Factory
+        local base = 60000 / f.CycleTime
+        local cur, avg, max = base * f.CurrentProductivity, base * f.Productivity, 0
+        -- "possible" is the full rate including boosts, also for paused or understaffed buildings
+        max = base * (1 + (try(function() return f.ProductivityUpgrade end) or 0))
+        if f.RelativeCycleTime > 0 then max = math.max(max, 60000 / f.RelativeCycleTime) end
+        if try(function() return o.Pausable.IsPaused end) == true then cur = 0 avg = 0 end
+        for _, p in pairs(Static.Factory.GetOutputs(o.GUID)) do
+          local k, n = p.Product.Guid, p.Amount
+          add(c.gen, k, cur * n) add(c.genMax, k, max * n) add(c.flow, k, avg * n)
+        end
+        for _, p in pairs(f.Inputs) do
+          local k, n = p.Product.Guid, p.Amount
+          add(c.con, k, cur * n) add(c.conMax, k, max * n) add(c.flow, k, -avg * n)
+        end
+        local fuel = burners[o.GUID] and try(function() return f.FuelDurationPerTon end) or 0
+        if fuel > 0 then
+          local burn = 60000 / fuel
+          add(c.con, 2085, burn * math.min(1, cur / max)) add(c.conMax, 2085, burn)
+          add(c.flow, 2085, -burn * math.min(1, avg / max))
+        end
+      end)
+    end
+
+    if count == nil then
+      count = table.pack()
+      for _, o in pairs(Scripts:GetObjectGroupByProperty(Properties.Residence7, owner)) do
+        pcall(function()
+          if tostring(o.Area.ID) == id and not o.IsBlueprint and not o.Residence.IsAbandoned
+            and not (try(function() return o.Health.IsRuinStateActive end) == true) then add(count, o.GUID, 1) end
+        end)
+      end
+    end
+    local level = try(function()
+      return GameSetup.CurrentGameSetup:GetDifficultyCategoryValue(datasets.DifficultyCategory.NeedConsumption)
+    end)
+    local factor = factors[(tonumber(level) or 0) + 1] or 1
+    for house, n in pairs(count) do
+      local h = type(house) == "number" and houses[house]
+      if h then
+        for p, r in pairs(h.rates) do
+          if type(p) == "number" then
+            local sat = tonumber(try(function() return area.Economy:GetSatisfaction(h.pop, p) end))
+            local need = h.locks[p]
+            local off = (need and not (try(function() return Unlock:IsUnlocked(need) end) == true))
+              or try(function() return Unlock:IsUnlocked(p) end) == false
+              or try(function() return area.Economy:GetIsDistributionPaused(p, h.pop) end) == true
+              or (r < 0 and (sat or 0) <= 0)
+            if not off then
+              local v = n * math.abs(r) * factor
+              add(c.con, p, v) add(c.conMax, p, v) add(c.flow, p, -v * math.max(0, math.min(1, sat or 1)))
+            end
+          end
+        end
+      end
+    end
+    return c
+  end
+
+  local function num(v)
+    local s = string.gsub(string.format("%.1f", v), "%.0$", "")
+    local lang = tonumber(try(function() return Language.TextLanguage end)) or 0
+    local point = lang == 0 or lang == 5 or lang == 6 or lang == 10 or lang == 11
+    if not point then s = string.gsub(s, "%.", ",") end
+    return s
+  end
+
+  -- mode 1: island of the selected building, mode 2: island in view (build menu),
+  -- mode 3: island a ship exchanges goods with; nothing outside the goods transfer window or on the ship's side of it
+  -- result: 1 kind (0 nothing, 1 all rows, 2 import only), 2 production, 3 consumption, 4 balance, 5 import, 6 good
+  WBF = function(mode, g)
+    if services[g] then return table.pack(0, "", "", "", "", g) end
+    local area, aboard = nil, false
+    if mode == 1 then area = try(function() local a = Selection.Object.Area if a.ID then return a end end) end
+    if mode == 3 then
+      if not (try(function() return InfoTip:CheckInfoTipSource("TransferGoods") end) == true) then return table.pack(0, "", "", "", "", g) end
+      -- the ship's side of the window: its cargo slot is the one under the mouse (or in focus with a gamepad)
+      local cargo = try(function() return ui.Scenes.TransferGoods.SceneData.ShipInventoryData.Cargo end)
+      aboard = cargo and (cargo.HoveredIndex >= 0 or cargo.FocusedIndex >= 0)
+      -- a ship has no island of its own; the window opens next to a trading post, so take the nearest one
+      local ship, best = Selection.Object, nil
+      for _, a in pairs(Participants.ControlledAreaList) do
+        pcall(function()
+          local post = Scripts:GetObject(a.KontorID)
+          if not (post.SessionGuid == ship.SessionGuid) then return end
+          local x, y = post.Position2D.x - ship.Position2D.x, post.Position2D.y - ship.Position2D.y
+          local d = x * x + y * y
+          if best == nil or d < best then best = d area = a end
+        end)
+      end
+      if area == nil then error("no trading post near the ship") end
+    end
+    area = area or Area.Current
+    if not area.IsOwnedByCurrentParticipant then return table.pack(0, "", "", "", "", g) end
+    local id, now = tostring(area.ID), GameClock.PlayTime
+    local c = cache[id]
+    if c == nil or now < c.time or now - c.time > 3000 then
+      c = WBC(area)
+      c.time = now
+      cache[id] = c
+    end
+
+    local gen, con = c.gen[g] or 0, c.con[g] or 0
+    local genMax, conMax = math.max(gen, c.genMax[g] or 0), math.max(con, c.conMax[g] or 0)
+    local bal = gen - con
+    -- with a full storage producers stop and the stock cannot show what was delivered
+    local full = try(function() return area.Economy:GetStorageAmount(g) >= 0.95 * area.Economy:GetStorageCapacity(g) end) == true
+    local text = num(bal)
+    if bal >= 0.05 then text = "<font color='#6FCF5F'>+" .. text .. "</font>"
+    elseif bal <= -0.05 and not full then text = "<font color='#E05A4A'>" .. text .. "</font>"
+    elseif bal > -0.05 then text = "0" end
+
+    -- What the stock did beyond production and consumption came in or went out by ship, trade or construction.
+    local import = try(function()
+      if full then return "–" end
+      -- the game only gives the trend as a whole number, so less than 1 is rounding
+      local v = area.Economy:GetStorageTrend(g) - (c.flow[g] or 0)
+      if math.abs(v) < 1 then return "0" end
+      v = math.floor(v + 0.5)
+      if v > 0 then return "+" .. string.format("%d", v) end
+      return string.format("%d", v)
+    end) or "–"
+    local kind = 1
+    if genMax + conMax < 0.001 then kind = 2 end
+    -- the game refreshes the texts before it hides the rows, so hidden rows keep their texts
+    if aboard then kind = 0 end
+    return table.pack(kind, num(gen) .. "/" .. num(genMax), num(con) .. "/" .. num(conMax), text, import, g)
+  end
+end

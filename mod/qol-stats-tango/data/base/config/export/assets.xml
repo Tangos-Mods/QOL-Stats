@@ -1,0 +1,5 @@
+<ModOps>
+<ModOp Type="addNextSibling" GUID="115266">
+<Asset><Template>Text</Template><Values><Standard><GUID>1980117000</GUID><Name>QOL Stats Label</Name></Standard><Text><OasisId>-6910768626546451500</OasisId></Text></Values></Asset>
+</ModOp>
+</ModOps>

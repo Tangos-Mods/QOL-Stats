@@ -1,0 +1,24 @@
+{
+  "Anno": 8,
+  "Version": "1.0.0",
+  "ModID": "qol-stats-tango",
+  "Difficulty": "unchanged",
+  "Category": {
+    "English": "UI",
+    "German": "Oberfläche"
+  },
+  "ModName": {
+    "English": "QOL Stats (Tango)",
+    "German": "QOL Stats (Tango)"
+  },
+  "Description": {
+    "English": "Shows production, consumption, balance and imports per minute for the current island when you hover a good.",
+    "German": "Zeigt beim Überfahren einer Ware Produktion, Verbrauch, Bilanz und Importe pro Minute für die aktuelle Insel."
+  },
+  "GameSetup": {
+    "RequiresNewGame": false,
+    "SafeToRemove": true,
+    "Multiplayer": true,
+    "Campaign": true
+  }
+}
