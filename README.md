@@ -61,4 +61,6 @@ The calculation is in [src/calc.lua](src/calc.lua). The files in `mod` are gener
 
 ## Licence
 
-[MIT](LICENSE). This is a fan project, not made, supported or endorsed by Ubisoft. Anno and its pictures belong to Ubisoft.
+[GPL-3.0](LICENSE), copyright (c) 2026 Pankraz01 (Tango). You may use, change and share it. Whoever shares a changed version has to provide its source code under the same licence.
+
+This is a fan project, not made, supported or endorsed by Ubisoft. Anno and its pictures, including those in the screenshots, belong to Ubisoft and are not covered by this licence.
