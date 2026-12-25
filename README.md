@@ -8,10 +8,10 @@ Hover a good and see at once whether your island makes enough of it. No need to 
 
 - **Gear:** production, current / possible
 - **Shop:** consumption, current / possible
-- **Balance:** current production minus current consumption, green for a surplus, red for a shortage (not red while the storage is full)
+- **Balance:** production minus consumption, plus what the ships bring or take away; green for a surplus, red for a shortage (not red while the storage is full)
 - **Ship:** what comes in or goes out through trade and shipping
 
-"Possible" means every building runs at full output. Paused buildings and buildings without workers count here too.
+"Possible" means every building runs at full output. Paused buildings and buildings without workers count here too. Missing trees or fields lower it.
 
 ## Where to find it
 
@@ -33,8 +33,9 @@ Hover a good and see at once whether your island makes enough of it. No need to 
 
 ## Good to know
 
-- The import value is an average over 20 minutes of game time, in whole numbers. Construction costs count as goods going out. Less than 1 per minute shows as 0, and "–" appears when the storage is almost full.
-- Boosts that change what residences consume, and extra goods from boosts, are not included.
+- The import value is an average over the last 30 minutes of game time, which the mod keeps track of itself. Very small amounts (below about 0.2 to 0.5 per minute, more for goods with a high turnover) show as 0. Construction costs count as goods going out. While a storage stays almost full, trade can be missed and shows as 0.
+- For the first 10 minutes of game time after loading a save, the import value is a rough figure in whole numbers, and "–" if the storage is almost full.
+- Boosts that change what residences consume, and extra goods from boosts, are not part of production and consumption. They show up in the ship row instead.
 - While the game is paused, the numbers do not update.
 - The mod only reads values and does not change gameplay.
 
@@ -53,7 +54,7 @@ python src/build.py <assets.xml>      # the game's assets.xml, taken from its .r
 python src/test_calc.py               # checks the results against a mock of the game, needs a lua51.dll
 ```
 
-The calculation is in [src/calc.lua](src/calc.lua). The files in `mod` are generated from it.
+The calculation is in [src/calc.lua](src/calc.lua), the record behind the import value in [src/trade.lua](src/trade.lua). The files in `mod` are generated from both.
 
 ## See also
 

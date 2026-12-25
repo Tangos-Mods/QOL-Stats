@@ -20,5 +20,13 @@
     "SafeToRemove": true,
     "Multiplayer": true,
     "Campaign": true
+  },
+  "Scripts": {
+    "Modules": [
+      "qol-stats-tango/qol-stats-tango.lua"
+    ],
+    "Init": "QolStats = require(\"qol-stats-tango\")",
+    "Load": "QolStats.Load()",
+    "Tick": "QolStats.Tick()"
   }
 }

@@ -8,10 +8,10 @@ Fahre mit der Maus über eine Ware und sieh sofort, ob deine Insel genug davon h
 
 - **Zahnrad:** Produktion, aktuell / möglich
 - **Laden:** Verbrauch, aktuell / möglich
-- **Bilanz:** aktuelle Produktion minus aktueller Verbrauch, grün bei Überschuss, rot bei Mangel (nicht rot, solange das Lager voll ist)
+- **Bilanz:** Produktion minus Verbrauch, dazu was Schiffe bringen oder mitnehmen; grün bei Überschuss, rot bei Mangel (nicht rot, solange das Lager voll ist)
 - **Schiff:** was über Handel und Schiffe dazukommt oder abgeht
 
-„Möglich“ heißt: Alle Betriebe laufen mit voller Leistung. Pausierte Betriebe und Betriebe ohne Arbeiter zählen hier mit.
+„Möglich“ heißt: Alle Betriebe laufen mit voller Leistung. Pausierte Betriebe und Betriebe ohne Arbeiter zählen hier mit. Fehlende Bäume oder Felder senken den Wert.
 
 ## Wo du sie findest
 
@@ -33,8 +33,9 @@ Fahre mit der Maus über eine Ware und sieh sofort, ob deine Insel genug davon h
 
 ## Gut zu wissen
 
-- Der Importwert ist ein Schnitt über 20 Spielminuten in ganzen Zahlen. Baukosten zählen als Abgang. Weniger als 1 pro Minute erscheint als 0, bei fast vollem Lager steht „–“.
-- Boni, die den Verbrauch der Wohnhäuser ändern, und Zusatzwaren aus Boni sind nicht enthalten.
+- Der Importwert ist ein Schnitt über die letzten 30 Spielminuten, den die Mod selbst mitschreibt. Sehr kleine Mengen (unter etwa 0,2 bis 0,5 pro Minute, bei großem Umsatz auch mehr) erscheinen als 0. Baukosten zählen als Abgang. Bleibt ein Lager fast voll, kann Handel übersehen werden und als 0 erscheinen.
+- In den ersten 10 Spielminuten nach dem Laden ist der Importwert nur grob in ganzen Zahlen, bei fast vollem Lager steht „–“.
+- Boni, die den Verbrauch der Wohnhäuser ändern, und Zusatzwaren aus Boni fehlen bei Produktion und Verbrauch. Sie erscheinen stattdessen in der Zeile mit dem Schiff.
 - In der Pause bleiben die Zahlen stehen, bis das Spiel weiterläuft.
 - Die Mod liest nur Werte aus und ändert nichts am Spielablauf.
 

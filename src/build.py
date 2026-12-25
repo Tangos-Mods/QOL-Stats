@@ -43,6 +43,12 @@ def services(path):
     return ','.join(re.search(r'<GUID>(\d+)', a).group(1) for a in re.findall(r'<Asset>(.*?)</Asset>', text, re.S)
                     if re.search(r'<Product>(?:(?!</Product>).)*<IsAbstract>1', a, re.S))
 
+def goods(path):
+    """Everything an island can have in stock."""
+    text = open(path, encoding='utf-8').read()
+    return ','.join(re.search(r'<GUID>(\d+)', a).group(1) for a in re.findall(r'<Asset>(.*?)</Asset>', text, re.S)
+                    if '<Template>Product<' in a and '<StorageLevel>Building<' in a and '<IsAbstract>1' not in a)
+
 def events(path):
     """buff=loss in percent: what incidents take from production buildings for a while."""
     assets = {}
@@ -127,6 +133,9 @@ write('mod/qol-stats-tango/data/base/config/export/assets.xml',
       f'<ModOps>\n<ModOp Type="addNextSibling" GUID="115266">\n<Asset><Template>Text</Template><Values><Standard><GUID>{LABEL}</GUID>'
       f'<Name>QOL Stats Label</Name></Standard><Text><OasisId>{BALANCE_TEXT}</OasisId></Text></Values></Asset>\n</ModOp>\n</ModOps>\n')
 write('mod/qol-stats-tango/LICENSE.txt', 'QOL Stats (Tango). Copyright (c) 2026 Pankraz01 (Tango). Source: https://github.com/Tangos-Mods/QOL-Stats\n\n' + (ROOT / 'LICENSE').read_text(encoding='utf-8'))
+# the record of what ships bring and take away; the tooltips ask it by its module name
+write('mod/qol-stats-tango/qol-stats-tango/qol-stats-tango.lua', '-- Copyright (c) 2026 Pankraz01 (Tango). GPL-3.0, see LICENSE.txt. Source: https://github.com/Tangos-Mods/QOL-Stats\n' + calc + '\n'
+      + (ROOT / 'src/trade.lua').read_text(encoding='utf-8').replace('@GOODS@', goods(sys.argv[1])))
 setup = {'RequiresNewGame': False, 'SafeToRemove': True, 'Multiplayer': True, 'Campaign': True}
 write('mod/qol-stats-tango/modinfo.json', json.dumps({
     'Anno': 8, 'Version': '1.0.1', 'ModID': 'qol-stats-tango', 'Difficulty': 'unchanged',
@@ -135,5 +144,7 @@ write('mod/qol-stats-tango/modinfo.json', json.dumps({
     'Description': {
         'English': 'Shows production, consumption, balance and imports per minute for the current island when you hover a good.',
         'German': 'Zeigt beim Überfahren einer Ware Produktion, Verbrauch, Bilanz und Importe pro Minute für die aktuelle Insel.'},
-    'GameSetup': setup}, ensure_ascii=False, indent=2) + '\n')
+    'GameSetup': setup,
+    'Scripts': {'Modules': ['qol-stats-tango/qol-stats-tango.lua'], 'Init': 'QolStats = require("qol-stats-tango")',
+                'Load': 'QolStats.Load()', 'Tick': 'QolStats.Tick()'}}, ensure_ascii=False, indent=2) + '\n')
 print('tooltip expression', len(inline), 'chars; patch', (ROOT / 'mod/qol-stats-tango/data/infotips/export.bin.xml').stat().st_size, 'bytes; debug', DEBUG)
