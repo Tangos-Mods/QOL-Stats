@@ -129,13 +129,15 @@ if WBF == nil then
 
   -- mode 1: island of the selected building, mode 2: island in view (build menu),
   -- mode 3: island a ship exchanges goods with; nothing outside the goods transfer window or on the ship's side of it
-  -- result: 1 kind (0 nothing, 1 all rows, 2 import only), 2 production, 3 consumption, 4 balance, 5 import, 6 good
+  -- result: 1 kind (0 nothing, 1 all rows, 2 import only), 2 production, 3 consumption, 4 balance, 5 import, 6 good,
+  -- 7 raw material of the building (set by the caller), 8 sold or built something, 9 tons sold, 10 tons built
+  local function none(g) return table.pack(0, "", "", "", "", g, 0, 0, "", "") end
   WBF = function(mode, g)
-    if services[g] then return table.pack(0, "", "", "", "", g) end
+    if services[g] then return none(g) end
     local area, aboard = nil, false
     if mode == 1 then area = try(function() local a = Selection.Object.Area if a.ID then return a end end) end
     if mode == 3 then
-      if not (try(function() return InfoTip:CheckInfoTipSource("TransferGoods") end) == true) then return table.pack(0, "", "", "", "", g) end
+      if not (try(function() return InfoTip:CheckInfoTipSource("TransferGoods") end) == true) then return none(g) end
       -- the ship's side of the window: its cargo slot is the one under the mouse (or in focus with a gamepad)
       local cargo = try(function() return ui.Scenes.TransferGoods.SceneData.ShipInventoryData.Cargo end)
       aboard = cargo and (cargo.HoveredIndex >= 0 or cargo.FocusedIndex >= 0)
@@ -153,7 +155,7 @@ if WBF == nil then
       if area == nil then error("no trading post near the ship") end
     end
     area = area or Area.Current
-    if not area.IsOwnedByCurrentParticipant then return table.pack(0, "", "", "", "", g) end
+    if not area.IsOwnedByCurrentParticipant then return none(g) end
     local id, now = tostring(area.ID), GameClock.PlayTime
     local c = cache[id]
     if c == nil or now < c.time or now - c.time > 3000 then
@@ -167,13 +169,10 @@ if WBF == nil then
     -- with a full storage producers stop and the stock cannot show what was delivered
     local full = try(function() return area.Economy:GetStorageAmount(g) >= 0.95 * area.Economy:GetStorageCapacity(g) end) == true
 
-    -- What the stock did beyond production and consumption came in or went out by ship, trade or construction.
-    local ship = try(function() return require("qol-stats-tango").rate(id, g) end)
-    if ship == nil and not (full and genMax > 0) then
-      -- no record yet, for instance just after loading: the game only gives the trend as a whole number
-      ship = try(function() return area.Economy:GetStorageTrend(g) - (c.flow[g] or 0) end)
-      if ship and math.abs(ship) < 0.75 then ship = 0 end
-    end
+    -- What ships brought or took per minute, unknown until the record is long enough, for instance after loading.
+    -- Sales and building costs are tons and not in the balance: a sale only takes what is left over.
+    local ok, ship, built, sold = pcall(function() return require("qol-stats-tango").rate(id, g) end)
+    if not ok then ship, built, sold = nil, nil, nil end
     local import = "–"
     if ship then
       import = num(ship)
@@ -189,6 +188,9 @@ if WBF == nil then
     if genMax + conMax < 0.001 then kind = 2 end
     -- the game refreshes the texts before it hides the rows, so hidden rows keep their texts
     if aboard then kind = 0 end
-    return table.pack(kind, num(gen) .. "/" .. num(genMax), num(con) .. "/" .. num(conMax), text, import, g)
+    local extra = 0
+    if kind > 0 and math.max(built or 0, sold or 0) >= 0.5 then extra = 1 end
+    return table.pack(kind, num(gen) .. "/" .. num(genMax), num(con) .. "/" .. num(conMax), text, import, g, 0,
+      extra, num(sold or 0) .. " t", num(built or 0) .. " t")
   end
 end

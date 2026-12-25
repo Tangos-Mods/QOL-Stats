@@ -130,13 +130,15 @@ if WBF == nil then
 
   -- mode 1: island of the selected building, mode 2: island in view (build menu),
   -- mode 3: island a ship exchanges goods with; nothing outside the goods transfer window or on the ship's side of it
-  -- result: 1 kind (0 nothing, 1 all rows, 2 import only), 2 production, 3 consumption, 4 balance, 5 import, 6 good
+  -- result: 1 kind (0 nothing, 1 all rows, 2 import only), 2 production, 3 consumption, 4 balance, 5 import, 6 good,
+  -- 7 raw material of the building (set by the caller), 8 sold or built something, 9 tons sold, 10 tons built
+  local function none(g) return table.pack(0, "", "", "", "", g, 0, 0, "", "") end
   WBF = function(mode, g)
-    if services[g] then return table.pack(0, "", "", "", "", g) end
+    if services[g] then return none(g) end
     local area, aboard = nil, false
     if mode == 1 then area = try(function() local a = Selection.Object.Area if a.ID then return a end end) end
     if mode == 3 then
-      if not (try(function() return InfoTip:CheckInfoTipSource("TransferGoods") end) == true) then return table.pack(0, "", "", "", "", g) end
+      if not (try(function() return InfoTip:CheckInfoTipSource("TransferGoods") end) == true) then return none(g) end
       -- the ship's side of the window: its cargo slot is the one under the mouse (or in focus with a gamepad)
       local cargo = try(function() return ui.Scenes.TransferGoods.SceneData.ShipInventoryData.Cargo end)
       aboard = cargo and (cargo.HoveredIndex >= 0 or cargo.FocusedIndex >= 0)
@@ -154,7 +156,7 @@ if WBF == nil then
       if area == nil then error("no trading post near the ship") end
     end
     area = area or Area.Current
-    if not area.IsOwnedByCurrentParticipant then return table.pack(0, "", "", "", "", g) end
+    if not area.IsOwnedByCurrentParticipant then return none(g) end
     local id, now = tostring(area.ID), GameClock.PlayTime
     local c = cache[id]
     if c == nil or now < c.time or now - c.time > 3000 then
@@ -168,13 +170,10 @@ if WBF == nil then
     -- with a full storage producers stop and the stock cannot show what was delivered
     local full = try(function() return area.Economy:GetStorageAmount(g) >= 0.95 * area.Economy:GetStorageCapacity(g) end) == true
 
-    -- What the stock did beyond production and consumption came in or went out by ship, trade or construction.
-    local ship = try(function() return require("qol-stats-tango").rate(id, g) end)
-    if ship == nil and not (full and genMax > 0) then
-      -- no record yet, for instance just after loading: the game only gives the trend as a whole number
-      ship = try(function() return area.Economy:GetStorageTrend(g) - (c.flow[g] or 0) end)
-      if ship and math.abs(ship) < 0.75 then ship = 0 end
-    end
+    -- What ships brought or took per minute, unknown until the record is long enough, for instance after loading.
+    -- Sales and building costs are tons and not in the balance: a sale only takes what is left over.
+    local ok, ship, built, sold = pcall(function() return require("qol-stats-tango").rate(id, g) end)
+    if not ok then ship, built, sold = nil, nil, nil end
     local import = "–"
     if ship then
       import = num(ship)
@@ -190,32 +189,54 @@ if WBF == nil then
     if genMax + conMax < 0.001 then kind = 2 end
     -- the game refreshes the texts before it hides the rows, so hidden rows keep their texts
     if aboard then kind = 0 end
-    return table.pack(kind, num(gen) .. "/" .. num(genMax), num(con) .. "/" .. num(conMax), text, import, g)
+    local extra = 0
+    if kind > 0 and math.max(built or 0, sold or 0) >= 0.5 then extra = 1 end
+    return table.pack(kind, num(gen) .. "/" .. num(genMax), num(con) .. "/" .. num(conMax), text, import, g, 0,
+      extra, num(sold or 0) .. " t", num(built or 0) .. " t")
   end
 end
 
--- Keeps a record for every own island: what is in stock beyond the production and consumption the mod knows about.
--- What this changes by came in or went out by ship, trade or construction. The game itself only offers a whole number per minute.
+-- Keeps a record for every own island: what came into stock or left it beyond production and consumption, by ship, trade
+-- or construction. Those move many tons at once. The figures of production and consumption are never exact (goods still on
+-- the way from a new building, stores inside buildings filling up), so what only creeps away from them is not counted.
+-- Of what left, the costs of new buildings are construction, and what no own ship took on board is a sale: both happen
+-- once and are kept apart from the ships. Do not read an island's PassiveTrade for sales: that crashed the game.
 -- Read-only: nothing in the game is changed.
 local T = {}
 local STEP, SPAN, LEAST = 30000, 30 * 60000, 10 * 60000     -- game time between two entries, longest and shortest time to compare
 local SLICE = 250                   -- buildings looked at per tick; all at once would be a visible hitch in a large game
+local WATCH, HOLD = 10, 12          -- ticks between two looks at the ships, cargo slots of a ship
 local goods, listed = {}, {}
 for g in string.gmatch("2088,2089,2090,3158,2091,2112,2068,31694,2069,2071,2072,2070,2063,8561,2077,2085,31695,2076,2080,2078,2084,8563,2073,2074,2075,2086,2087,31697,2110,2180,2132,2121,2123,8562,2135,2115,2117,2124,31698,2119,8558,2136,2137,2139,2138,2140,2141,2142,2143,2144,2145,2146,2150,2151,2147,2149,31700,2166,2174,2176,2178,2179,2152,2171,2172,2173,13810,8420,2097,2106,2079,31701,31704,2129,2133,8405,2155,2156,31708,2162,7985,2093,2094,2103,2102,2105,2108,31702,2100,2099,2101,8404,2126,31703,2128,2127,2131,2153,2154,31768,2159,2158,2161,2157,31707,55954,31706,2163,2169,31709,145102,145220,145221,151678,151679,151680,151683,151684,151706,151712,151713,151714,151685,151687,151688,151686,151689,151690,151691,151692,151693,151695,151694,151696,151697,151698,151699,151700,151701,151702,151703,151704,151705", "%d+") do goods[#goods + 1] = tonumber(g) listed[tonumber(g)] = true end
 
-local records, lists, houses, scan, due, queue = {}, {}, {}, nil, 0, {}
+local costs = {}
+for guid, list in string.gmatch("149792:151704=0.5,2176=0.5,2178=0.5;153389:2174=1.5;153396:2176=1,2178=1.5;157051:2103=30,2171=20,2172=20,2173=5;19723:2174=0.5,2176=0.5,2178=0.5;23996:2178=0.25;24357:2178=0.25;27888:2174=5,2176=5,2178=20,2173=8;27889:2176=1,2178=1.5;27890:2174=5,2178=15,2173=5;28602:2178=2;29525:2174=0.5,2176=0.5,2178=0.5;30449:2174=0.5;30456:2173=10,13810=10;31032:2174=25,2176=5;31647:2174=5,2171=10,2172=10;31648:2174=10;31649:13810=15;31651:2174=10,2173=3;31652:2174=5,2171=5,2173=8;31653:2174=10,2171=5,2173=5;31818:2171=10;31821:2171=10,2174=20,2173=5;3403:2174=25,2176=5;3406:2174=75,2176=20,2178=5;37222:2174=15,2171=10,2172=10;37223:2174=25,2171=15,2172=15;37224:2174=40,2171=20,2172=20;37475:2173=10;37481:2171=10,2174=10,2173=10;37483:2173=10,2075=10;37485:2173=12,13810=12,2075=10;37500:2127=10;37501:2171=10,2127=10,2163=10;50972:2174=10,2178=15,2173=5;5473:2174=30,2171=20,2172=10;54989:2174=15,2173=4;54990:2174=15,2173=3;68556:2174=15,2171=10,2172=10;71446:2176=1,2178=1.5;71448:2174=1.5;71452:2174=1;71453:2176=1,2178=1.5;80171:2178=0.25;80172:2179=0.166667;92904:2173=10;150441:2174=15,2171=10,2172=10;150443:2174=40,2171=20,2172=20;153418:2127=5;37552:2171=10;37553:2173=10;37556:2173=10,2075=10;39570:2174=40,2171=20,2172=20;39571:2174=25,2171=15,2172=15;39572:2174=15,2171=10,2172=10;44024:2174=25,2171=15,2172=15;44380:2174=40,2171=20,2172=20;64552:2174=15,2171=10,2172=10;90562:2174=40,2171=20,2172=20;91321:2174=15,2171=10,2172=10;92911:2173=10;90706:2173=10;4115:2174=10;6054:2174=15,2176=5;31608:2174=20,2176=15;38383:2174=20,2176=15;3310:2174=3;3311:2174=25,2176=5;3312:2174=75,2176=20,2178=5;3313:2174=50,2176=25,2178=15,2179=5;2955:2174=2;2956:2174=2,2176=1;2957:2174=2,2176=2;8580:2174=3,2176=3,2178=1;2958:2174=3,2176=2;8586:2174=4,2176=3,2178=2;2200:2174=3;31750:2174=2;2693:2174=3,2176=1;2694:2174=2,2176=3,2178=1;2698:2174=2,2176=2;2699:2174=1,2176=3;2669:2174=1,2176=2,2178=2;8579:2174=2,2176=3,2178=1;2880:2174=3;31752:2174=2,2176=2;2795:2174=1,2176=2,2178=2;2918:2174=2,2176=2;2916:2174=2,2176=1;2954:2174=2,2176=1,2178=2;2920:2174=2,2176=1,2178=1;50280:2174=2,2176=1,2178=1;2787:2174=1;2788:2174=1;2789:2174=1;2786:2174=2;2793:2174=1,2176=2;2794:2174=1,2176=3,2178=2;2970:2174=2;2971:2174=2,2176=2,2178=1;31753:2174=2,2176=2,2178=2;2994:2174=2,2176=2;2999:2174=1,2176=4,2178=2;31756:2174=1,2176=2;3079:2174=1,2176=4,2178=2;3081:2174=1,2176=2,2178=3,2179=2,2152=3;8887:2174=1,2176=1,2178=2,2179=3,2152=2;5481:2174=2,2176=2,2178=1,2152=1;3074:2174=2,2176=2,2178=1;3070:2174=1,2176=4;3082:2174=1,2176=3,2178=2,2179=2;31755:2174=1,2176=3,2178=3,2179=2;3075:2174=2,2176=2;8893:2174=2,2176=2,2178=1,2179=1;3171:2174=2;3174:2174=1,2176=3;3185:2174=2,2176=2;3177:2174=2,2176=5,2178=2;3186:2174=2,2176=2,2178=1,2179=2,2152=1;3187:2174=2;3188:2174=2;3189:2174=2,2176=1;3190:2174=2,2176=2;3191:2174=1,2176=3,2178=3;3192:2174=1,2178=3,2179=3,2152=3;3199:2174=2,2176=2;4831:2174=2,2176=3;3201:2174=2,2176=3,2178=1,2179=1;3202:2174=3,2176=4,2178=3,2179=2;3198:2174=2,2176=3,2178=2,2179=4,2152=3;4832:2174=2,2176=3,2178=3,2179=3,2152=3;3091:2174=3;3129:2174=1,2176=4;3138:2174=2,2176=3,2178=2;3203:2174=1,2176=4,2178=3,2179=4;3168:2174=2,2176=3;3169:2174=2,2176=4;3170:2174=1,2176=3;13808:2174=4,2176=5;77954:2174=20,2176=10;30754:2174=5,2176=5;30762:2174=5,2176=5;30765:2174=10,2176=5;71264:2174=2,2176=2;71265:2174=2,2176=2;71266:2174=4,2176=2;80710:2178=5;81021:2178=5;81068:2178=5;81070:2178=5;81071:2178=5;81072:2178=5;81069:2178=5;3527:2174=5;3528:2174=5;3615:2174=10,2176=5;3616:2174=5,2176=10;3618:2174=10,2176=20,2178=10;31367:2174=5,2176=15,2178=5;3619:2174=5,2176=20,2178=25,2179=30,2152=15;31368:2174=15,2176=15,2178=20,2179=20,2152=5;3087:2174=1;3141:2174=1;3142:2174=1,2176=1;3145:2174=1,2176=1,2178=1,2179=1;36908:2174=100,2178=60;36911:2174=250,2176=200,2178=160,2179=150,2152=150;36912:2174=250,2176=500,2178=310,2179=150,2152=300;3617:2174=5,2176=25,2178=25,2179=5;3621:2174=250,2176=500,2178=310,2179=450,2152=300;3620:2174=5,2176=25,2178=25,2179=5;87351:2174=20,2176=3;54986:2174=1;54988:2174=1;114713:2174=1;184548:2174=1;42550:2176=1,2178=1.5;114714:2176=1,2178=1.5;184549:2176=1,2178=1.5;15519:2174=3,2176=6;15833:2174=1,2176=5,2178=5;15834:2174=5,2176=5,2178=5;19691:2174=10,2176=10,2178=10;81354:2174=0.5,2176=0.5,2178=0.5;19753:2174=5,2176=5,2178=5;27499:2174=1;7038:2174=25,2176=5;7039:2174=75,2176=20,2178=5;29663:2174=10;29340:2174=15,2176=5;31611:2174=20,2176=15;41581:2174=20,2176=15;7055:2174=3;7056:2174=25,2176=5;7057:2174=75,2176=25;8431:2174=2,2176=2,2178=3;10929:2174=3,2176=2;23723:2174=2,2176=3,2178=1;5971:2174=1,2176=2,2178=2;5972:2174=3,2176=1;31762:2174=2;31764:2174=1,2176=2;5977:2174=3;31761:2174=2,2176=2;5299:2174=2;5851:2174=2,2176=1,2178=1;8427:2174=1,2176=2,2178=2;5978:2174=2,2176=1;5980:2174=2,2176=2;5982:2174=2,2176=2;8426:2174=1;15515:2174=1;5974:2174=1,2176=2;15514:2174=1,2176=3,2178=2;5475:2174=1,2176=2;80612:2174=2,2176=2;31766:2174=1,2176=2,2178=2;5969:2174=1,2176=4;5472:2174=1,2176=3;5967:2174=1,2176=3;5477:2174=3,2176=2,2178=1;5960:2174=1,2176=3;5959:2174=1,2176=2;5604:2174=2,2176=2,2178=2;23753:2174=2,2176=4,2178=2;5958:2174=2;5605:2174=3,2176=2;31769:2174=2,2176=2,2178=2;55962:2174=2,2176=2;5615:2174=1,2176=2,2178=3;5947:2174=3;5946:2174=1,2176=4;5955:2174=2,2176=4;5956:2174=2,2176=3;5954:2174=1,2176=3;55945:2174=4,2176=5;77955:2174=20,2176=10;30769:2174=5,2176=5;30770:2174=5,2176=5;30771:2174=10,2176=5;71267:2174=2,2176=2;71268:2174=2,2176=2;71269:2174=4,2176=2;82486:2178=5;82487:2178=5;82488:2178=5;82490:2178=5;82491:2178=5;82492:2178=5;82489:2178=5;6724:2174=5;6730:2174=5,2176=10;6728:2174=10,2176=5;37177:2174=5,2176=15,2178=5;37178:2174=10,2176=20,2178=10;6475:2174=1;6514:2174=1,2176=1;6729:2174=10,2176=50,2178=50;8062:2174=5,2176=25,2178=25;31050:2174=25,2176=5;87350:2174=20,2176=3;54997:2174=1.5;55000:2174=15,2173=4;54999:2174=1.5;113960:2174=1.5;184550:2174=1.5;29543:2176=1,2178=1.5;29545:2174=5,2176=5,2178=20,2173=8;42551:2176=1,2178=1.5;114712:2176=1,2178=1.5;184552:2176=1,2178=1.5;55002:2174=15,2173=3;29546:2174=5,2178=15,2173=5;50974:2174=10,2178=15,2173=5;15946:2174=3,2176=6;15947:2174=1,2176=10;15948:2174=5,2176=5,2178=5;9035:2174=10,2176=10;31120:2174=0.333333,2176=0.333333;83638:2174=0.333333,2176=0.333333;77948:2179=0.166667;23997:2174=0.5;77926:2174=1;77927:2178=2;80167:2179=1;29524:2174=10,2176=10,2178=10;82038:2174=0.5,2176=0.5,2178=0.5;29526:2174=5,2176=5,2178=5;2796:2174=1,2169=1,31709=1;5278:2174=3;2799:2174=2,2169=1;2800:2174=1,2169=1;5861:2174=1;5849:2174=2;5848:2174=3;5847:2174=3,2169=2;31759:2174=3,2169=1;5975:2174=1,2169=1,31709=1;5291:2174=2,2169=2;5290:2174=2,2169=2;5295:2174=2,2169=2;8168:2174=1;5973:2174=2;5469:2174=1,2169=2,31709=1;31772:2174=1,2169=2,31709=1;5611:2174=3,2169=1,31709=1;5470:2174=3,2169=2;5474:2174=3,2169=1;6586:2174=2,2169=2;5570:2174=2,2169=2;31767:2174=2,2169=2,31709=1;5609:2174=3;5608:2174=2,2169=2;5606:2174=2,2169=3;5614:2174=2,2169=2,31709=1;31770:2174=2,2169=2,31709=1;55963:2174=3,2169=4;31773:2174=2,2169=3;5616:2174=3,2169=1,31709=2;5935:2174=5;41811:2174=5,2169=3;6727:2174=5;6725:2174=10,2169=5;6726:2174=15,2169=10,31709=5;6414:2174=1;6471:2174=1;6472:2174=1,2169=1;55980:2174=5,2169=25,31709=25;55981:2174=5,2169=25,31709=25;54955:2174=15,2173=3;79917:2174=15,2173=4;126485:2174=15,2171=10,2172=10;93092:2174=40,2171=20,2172=20;93116:2174=15,2171=10,2172=10;94498:2174=40,2171=20,2172=20;127590:2174=40,2171=20,2172=20;54969:2174=100,2178=60,2171=20;141377:2174=100,2178=60,2171=20;40589:2171=20,2075=40;40588:2075=25,2171=50;40585:2171=20,2075=40;40584:2171=20;40586:2171=20;40591:2171=20;68114:2174=40,2171=20,2172=20;69732:2174=15,2171=10,2172=10;69736:2174=40,2171=20,2172=20;69737:2174=40,2171=20,2172=20;69738:2174=40,2171=20,2172=20;69739:2174=40,2171=20,2172=20;69740:2174=40,2171=20,2172=20;69741:2174=25,2171=15,2172=15;69742:2174=25,2171=15,2172=15;81261:2174=15,2173=3;81262:2174=15,2173=3;81263:2174=15,2173=3;38509:2174=30,2171=20,2172=10;38510:2174=30,2171=20,2172=10;97848:2174=250,2176=200,2178=160,2179=150,2152=150;97850:2174=250,2176=200,2178=160,2179=150,2152=150;97849:2174=250,2176=500,2178=310,2179=150,2152=300;43664:2173=12,13810=3;37554:2171=10,2174=20,2173=5;37555:2171=10,2174=10,2173=10;91252:2173=10;91251:2173=10;55050:2127=10;55052:2127=10;55053:2127=10;55120:2171=10,2127=10,2163=10;44463:2127=10;113341:2127=10;113342:2171=10,2127=10,2163=10;138388:2171=10,2174=20,2173=5;68188:2171=10;94993:2173=10;94994:2173=10,2075=10;94995:2173=10;68190:2171=10;94990:2173=10;94991:2173=10;94992:2173=10,2075=10;90955:2173=10;113055:2173=10,2075=10;144343:2173=10,13810=10;91242:2174=25,2171=15,2172=15;91245:2174=15,2171=10,2172=10;91246:2174=40,2171=20,2172=20;43094:2174=15,2171=10,2172=10;44483:2174=25,2171=15,2172=15;144607:2174=40,2171=20,2172=20;90561:2174=40,2171=20,2172=20;52121:2174=25,2171=15,2172=15;139441:2174=40,2171=20,2172=20;137376:2174=25,2171=15,2172=15;144780:2174=15,2171=10,2172=10;184508:2174=25,2171=15,2172=15;39574:2174=5,2171=10,2172=10;39575:2174=10;39576:13810=15;39577:2174=10,2173=3;39578:2174=5,2171=5,2173=8;39579:2174=10,2171=5,2173=5;87393:2174=10,2173=3;64553:2174=15,2171=10,2172=10;44028:2174=25,2171=15,2172=15;44029:2174=40,2171=20,2172=20;121342:2174=15,2171=10,2172=10;121343:2174=25,2171=15,2172=15;121344:2174=40,2171=20,2172=20;68535:2174=15,2171=10,2172=10;68536:2174=15,2171=10,2172=10;91320:2174=15,2171=10,2172=10;140508:2174=15,2171=10,2172=10;140509:2174=25,2171=15,2172=15;140510:2174=40,2171=20,2172=20;52122:2174=25,2171=15,2172=15;39573:2174=30,2171=20,2172=10;173294:2174=40,2171=20,2172=20;77570:2174=25,2171=15,2172=15;77568:2174=40,2171=20,2172=20;144810:2174=2,2176=2;145229:2174=3,2176=4,2178=3,2179=2;145230:2174=2,2176=3,2178=3,2179=3,2152=3;144812:2178=5;144811:2174=2,2176=2;144813:2178=5;153790:2174=170,2178=95;153791:2174=350,2176=150,2178=95,2171=150,2121=120;153792:2174=510,2176=310,2178=295,2171=150,2121=120,2115=120,31709=160;153793:2174=510,2176=610,2178=545,2179=300,2152=300,2171=150,2121=120,2115=320,31709=360;152714:2174=510,2176=610,2178=725,2179=540,2152=420,2171=150,2121=120,2115=320,31709=360,2127=240,8562=300,2123=300;154720:151704=15,151705=5;152969:151704=3;153059:151704=25,2176=5;153060:151704=75,2176=25;151993:151704=2,151705=1;152142:151704=2,151705=3;151994:151704=2,151705=2;152064:151704=3;151999:151704=3;155404:151704=2,151705=1;155405:151704=2,151705=3;155406:151704=2,151705=2;152005:151704=2,151705=2;152006:151704=2,151705=2;152007:151704=2,151705=2;152210:151704=2;152013:151705=1;152108:31709=1;152012:151704=1,151705=3;152107:151704=2,151705=2,31709=2;152272:151704=3;152332:151704=1,151705=2;152361:151704=1,151705=4;152370:151704=2,151705=3;152359:151704=3,151705=2,31709=2;152352:151704=3,151705=1;152389:151704=2,151705=2;152390:151704=3,151705=1;152400:151704=2,151705=2,31709=2;152437:151704=1,151705=1,31709=4;152647:151704=3;152648:151704=3,151705=2;152649:151704=2,151705=3;152650:151704=2,151705=1,31709=3;152651:151704=2,151705=2,31709=2;152730:151704=3,151705=2;152731:151704=2,151705=3;152732:151704=3,151705=1,31709=2;152789:151704=4;152790:151704=3,151705=3;150573:151704=5;151967:151704=5;152065:151704=10,151705=5;152068:151704=15,151705=15,31709=20;152069:151704=15,151705=25,31709=15;149684:151704=1;150584:151704=2;150585:151704=2,151705=1;153010:151704=5,151705=5;153008:151704=0.333333,151705=0.333333;153009:151704=0.333333,151705=0.333333;182854:151704=5,151705=5;150642:151704=25,2176=5;150645:151704=75,2176=20,2178=5;153332:151704=15,2176=5;159123:151704=10;179570:151704=20,2176=15;179571:151704=20,2176=15;152990:151704=5,2176=5;152991:151704=5,2176=5;152992:151704=10,2176=5;152993:151704=2,2176=2;152994:151704=2,2176=2;152995:151704=4,2176=2;149842:151704=3;149848:151704=25,2176=5;149849:151704=75,2176=25;182646:151704=3;182647:151704=25,2176=5;182648:151704=75,2176=25;152070:151704=10,2176=50,31709=50;152072:151704=5,2176=25,2178=25,2152=5;152071:151704=15,2176=15,2178=20,2152=20;153383:2174=1.5;153386:2174=15;153387:2174=1.5;153388:2174=1.5;184553:2174=1.5;153390:2176=1,2178=1.5;153393:2174=5,2176=5,2178=20,2173=8;153394:2176=1,2178=1.5;153395:2176=1,2178=1.5;184554:2176=1,2178=1.5;153397:2174=15,2173=3;153398:2174=5,2178=15,2173=5;153399:2174=10,2178=15,2173=5;153380:151704=3,2176=6;153381:151704=1,2176=10;153382:151704=5,2176=5,2178=5;152141:151704=2,2176=3,2178=1;152143:151704=4;152144:151704=2;152151:151704=3;152152:151704=2,2176=2;152153:151704=1,2176=3;152145:151704=2,2176=3,2178=1;152000:151704=3,2176=1,2178=1;155409:151704=3;155408:151704=2;155407:151704=4;152203:151704=3,2176=2;152204:151704=4,2176=3,2178=2;152260:151704=1;152261:151704=1;152262:151704=1;152256:151704=2;152257:151704=3,2176=2;152259:151704=1,2176=3,2178=2;152243:151704=2,2176=2;152245:151704=2,2176=1;152247:151704=2,2176=1;152249:151704=2,2176=1,2178=1;152271:151704=3;152279:151704=3,2176=2;152333:151704=1,2176=2;152334:151704=2,2176=2;152338:151704=1,2176=4,2178=2;152351:151704=2,2176=2;152353:151704=1,2176=4;152356:151704=3,2176=3;152358:151704=1,2176=3,2178=3,2152=2;152371:151704=2,2176=5;152375:151704=2;152383:151704=1,2176=3;152388:151704=2,2176=2;152391:151704=2,2176=2,2178=1,2152=1;152387:151704=2,2176=5,2178=2,2152=2;152671:151704=2;152685:151704=2,2176=2;152683:151704=2,2176=1;152686:151704=1,2178=3,2152=3;152688:151704=2,2176=2,2178=2,2152=2;152733:151704=2,2176=2;152729:151704=2,2176=3;152734:151704=1,2176=2,2178=3,2152=3;152795:151704=3;152796:151704=1,2176=4;152797:151704=1,2176=4,2178=3;152791:151704=2,2176=4;152792:151704=2,2176=3;152793:151704=1,2176=3;152794:151704=4,2176=5;152268:151704=20,2176=10;153816:151704=20,2176=10;153591:2178=5;153776:2178=5;153777:2178=5;153592:151705=10,31709=5;152067:151704=5,2176=10;152066:151704=10,2176=5;179636:151704=10,2176=20,2178=10;185598:151704=5,2176=15,2178=5;150586:151704=2;150587:151704=2,2176=1;149838:151704=25,2176=5;149839:151704=20,2176=3;149791:151704=10,2176=10,2178=10;149793:151704=0.5,2176=0.5,2178=0.5;149794:151704=5,2176=5,2178=5;153325:2178=0.25;153326:2179=0.166667;153328:151704=0.5;153329:2178=2;153330:2152=1;157318:2174=5,2171=10,2172=10;157319:2174=10;157320:13810=15;157321:2174=10,2173=3;157322:2174=5,2171=5,2173=8;157323:2174=10,2171=5,2173=5;166548:2173=5;150440:2174=30,2171=20,2172=10;150442:2174=25,2171=15,2172=15;154038:2103=15,2171=10,2172=10;178639:2103=30,2171=20,2172=20,2173=5;156290:2174=15,2171=10,2172=10;185255:2174=40,2171=20,2172=20;184948:2103=15,2171=10,2172=10;184949:2103=15,2171=10,2172=10;184950:2103=15,2171=10,2172=10;153410:2173=10;153411:2171=10,2174=20,2173=5;153412:2171=10,2174=10,2173=10;153413:2173=10,2075=10;153414:2171=10;153416:2173=10;172237:2173=10,13810=10;174563:2173=10;174566:2127=5;172234:2173=10,13810=10;156001:2174=15,2173=3;156008:2174=15,2173=3;156009:2174=15,2173=3;156010:2174=15,2173=3", "(%d+):([^;]+)") do
+    local c = {}
+    for g, n in string.gmatch(list, "(%d+)=([%d.]+)") do c[tonumber(g)] = tonumber(n) end
+    costs[tonumber(guid)] = c
+end
+
+local records, lists, houses, built, scan, due, queue = {}, {}, {}, {}, nil, 0, {}
+local cargo, loaded, ticks = {}, {}, 0   -- what each own ship carries; what they took on at each island since its last entry
 
 local function try(f) local ok, v = pcall(f) if ok then return v end return nil end
 local function clock() return try(function() return tonumber(tostring(GameClock.CorporationTime)) end) or tonumber(tostring(GameClock.PlayTime)) end
 
--- one part of the way through all buildings: which island has which factories and houses
+local function count(t, id, guid)
+    t[id] = t[id] or {}
+    t[id][guid] = (t[id][guid] or 0) + 1
+end
+
+-- one part of the way through all buildings: which island has which factories, houses and buildings that cost goods
 local function look()
     if scan == nil then
         local owner = Participants.GetCurrentParticipantGUID
-        scan = { at = 1, lists = {}, houses = {}, all = {} }
+        scan = { at = 1, lists = {}, houses = {}, built = {}, all = {} }
         for _, o in pairs(Scripts:GetObjectGroupByProperty(Properties.Factory7, owner)) do scan.all[#scan.all + 1] = o end
         scan.factories = #scan.all
         for _, o in pairs(Scripts:GetObjectGroupByProperty(Properties.Residence7, owner)) do scan.all[#scan.all + 1] = o end
+        scan.dwellings = #scan.all
+        for _, o in pairs(Scripts:GetObjectGroupByProperty(Properties.Building, owner)) do scan.all[#scan.all + 1] = o end
     end
     local last = math.min(scan.at + SLICE - 1, #scan.all)
     for i = scan.at, last do
@@ -225,59 +246,144 @@ local function look()
             if i <= scan.factories then
                 scan.lists[id] = scan.lists[id] or {}
                 table.insert(scan.lists[id], o)
-            elseif not o.IsBlueprint and not o.Residence.IsAbandoned and not (try(function() return o.Health.IsRuinStateActive end) == true) then
-                scan.houses[id] = scan.houses[id] or {}
-                scan.houses[id][o.GUID] = (scan.houses[id][o.GUID] or 0) + 1
+            elseif i <= scan.dwellings then
+                if not o.IsBlueprint and not o.Residence.IsAbandoned and not (try(function() return o.Health.IsRuinStateActive end) == true) then
+                    count(scan.houses, id, o.GUID)
+                end
+            elseif costs[o.GUID] and not o.IsBlueprint then
+                count(scan.built, id, o.GUID)
             end
         end)
     end
     scan.at = last + 1
     if scan.at <= #scan.all then return false end
-    lists, houses, scan = scan.lists, scan.houses, nil
+    lists, houses, built, scan = scan.lists, scan.houses, scan.built, nil
     return true
+end
+
+-- goods that the buildings cost which are there now and were not before
+local function placed(before, now)
+    local goods = {}
+    for guid, n in pairs(now) do
+        local more = n - (before[guid] or 0)
+        if more > 0 then
+            for g, amount in pairs(costs[guid]) do goods[g] = (goods[g] or 0) + amount * more end
+        end
+    end
+    return goods
+end
+
+local function posts()
+    local found = {}
+    for _, a in pairs(Participants.ControlledAreaList) do
+        pcall(function()
+            if not a.IsOwnedByCurrentParticipant then return end
+            local post = Scripts:GetObject(a.KontorID)
+            found[#found + 1] = { id = tostring(a.ID), session = post.SessionGuid, x = post.Position2D.x, y = post.Position2D.y }
+        end)
+    end
+    return found
+end
+
+-- the island of the trading post nearest to a ship: a ship has no island of its own
+local function harbour(ship, all)
+    local found, best
+    for _, p in ipairs(all) do
+        if p.session == ship.SessionGuid then
+            local x, y = ship.Position2D.x - p.x, ship.Position2D.y - p.y
+            if best == nil or x * x + y * y < best then found, best = p.id, x * x + y * y end
+        end
+    end
+    return found
+end
+
+-- what own ships have taken on board since the last look, credited to the island they are at
+local function board()
+    local all = posts()
+    for _, o in pairs(Scripts:GetObjectGroupByProperty(Properties.TradeRouteVehicle, Participants.GetCurrentParticipantGUID)) do
+        pcall(function()
+            local key, now = tostring(o.ID), {}
+            for i = 0, HOLD - 1 do
+                local g = try(function() return o.ItemContainer:GetStackGUID(i) end)
+                if g and listed[g] then now[g] = (now[g] or 0) + (try(function() return o.ItemContainer:GetStackSize(i) end) or 0) end
+            end
+            local before, island = cargo[key], harbour(o, all)
+            cargo[key] = now
+            if before == nil or island == nil then return end
+            for g, n in pairs(now) do
+                local more = n - (before[g] or 0)
+                if more > 0 then
+                    loaded[island] = loaded[island] or {}
+                    loaded[island][g] = (loaded[island][g] or 0) + more
+                end
+            end
+        end)
+    end
 end
 
 local function note(area)
     local id, now = tostring(area.ID), clock()
-    if lists[id] == nil and houses[id] == nil then return end       -- nothing known about what is made and used there
+    if lists[id] == nil and houses[id] == nil and built[id] == nil then return end     -- nothing known about that island
     local r = records[id]
     if r == nil or now < r.time or now - r.time > 10 * STEP then r = { known = {} } records[id] = r end       -- another save, or a long gap
     local c = WBC(area, lists[id] or {}, houses[id] or {})
+    local new = r.buildings and placed(r.buildings, built[id] or {}) or {}
+    r.buildings = built[id] or {}
     for _, g in ipairs(goods) do
         local stock, flow = tonumber(try(function() return area.Economy:GetStorageAmount(g) end)) or 0, c.flow[g] or 0
         if stock > 0 or r.known[g] or flow ~= 0 then
-            local k = r.known[g] or { stock = r.time and 0 or stock, flow = 0, extra = 0 }     -- not known so far means: there was none
+            local k = r.known[g] or { stock = r.time and 0 or stock, flow = 0, extra = 0, built = 0, sold = 0 }  -- not known so far: there was none
             -- with a full storage producers stop some time before their figures say so
             local full = (c.genMax[g] or 0) > 0 and stock >= 0.95 * (tonumber(try(function() return area.Economy:GetStorageCapacity(g) end)) or 0)
             if r.time and not (full and k.full) then
-                k.extra = k.extra + stock - k.stock - (k.flow + flow) / 2 * (now - r.time) / 60000
+                local minutes = (now - r.time) / 60000
+                local moved = stock - k.stock - (k.flow + flow) / 2 * minutes
+                -- more than rounding and everything the buildings here make or use in that time
+                local out = 0
+                if math.abs(moved) >= 2 + ((c.gen[g] or 0) + (c.con[g] or 0)) * minutes then
+                    k.extra, out = k.extra + moved, math.max(0, -moved)
+                end
+                -- building costs first; a building may also be seen a moment after its goods left
+                local cost = new[g] or 0
+                local open = cost + (k.owed or 0)
+                local used = math.min(out, open)
+                local late = math.min(k.loose or 0, open - used)
+                k.built, k.owed = k.built + used + late, math.min(cost, open - used - late)
+                -- the rest went to own ships as far as they took it on, else to a trader
+                local free = out - used
+                local sale = free - math.min(free, loaded[id] and loaded[id][g] or 0)
+                k.sold = k.sold + sale - math.min(late, k.unshipped or 0)     -- a late building was no sale after all
+                k.loose, k.unshipped = free, sale
             end
-            k.stock, k.flow, k.full, k.con, k.turnover = stock, flow, full, c.con[g] or 0, (c.gen[g] or 0) + (c.con[g] or 0)
+            k.stock, k.flow, k.full = stock, flow, full
             r.known[g] = k
         end
     end
-    r.time = now
-    local entry = { time = now }
-    for g, k in pairs(r.known) do entry[g] = k.extra end
+    r.time, loaded[id] = now, nil
+    local entry = { time = now, ship = {}, built = {}, sold = {} }
+    for g, k in pairs(r.known) do
+        entry.ship[g], entry.built[g], entry.sold[g] = k.extra + k.built + k.sold, k.built, k.sold
+    end
     r[#r + 1] = entry
     while now - r[1].time > SPAN + STEP / 2 do table.remove(r, 1) end
 end
 
--- tons per minute that came in from outside (negative: went out), 0 if that is within what the record can be off by,
--- nil as long as the record is too short; then the same before that check, and how far off it may be
+-- tons per minute that ships brought (negative: took), nil as long as the record is too short;
+-- then the tons that went into new buildings and the tons sold, both within the record
 function T.rate(id, g)
     local r = records[id]
-    if r == nil or #r < 2 or not listed[g] then return nil end
-    local minutes, k = (r[#r].time - r[1].time) / 60000, r.known[g]
-    if minutes * 60000 < LEAST or clock() - r.time > 4 * STEP or clock() < r.time then return nil end
-    if k == nil then return 0, 0, 0 end
-    local v, slack = ((r[#r][g] or 0) - (r[1][g] or 0)) / minutes, math.max(0.2, 5 / minutes, 0.03 * k.turnover)
-    if k.stock < 10 and k.con > 0 then slack = math.max(slack, 0.5) end       -- when a good runs out, nobody knows how much was really used
-    return math.abs(v) >= slack and v or 0, v, slack
+    if r == nil or #r < 2 or not listed[g] or clock() - r.time > 4 * STEP or clock() < r.time then return nil end
+    local first, last = r[1], r[#r]
+    local span = last.time - first.time
+    local function over(kind) return (last[kind][g] or 0) - (first[kind][g] or 0) end
+    local ship = span >= LEAST and over("ship") / span * 60000 or nil
+    return ship, over("built"), over("sold")
 end
 
 local function step()
-    if #queue > 0 then note(table.remove(queue)) return end
+    ticks = ticks + 1
+    if #queue > 0 then board() note(table.remove(queue)) return end   -- the ships first: what left, they may hold by now
+    if ticks % WATCH == 0 then board() end
     local now = clock()
     if scan == nil and now >= due - STEP and now < due then return end
     if look() then
@@ -286,7 +392,9 @@ local function step()
     end
 end
 
-function T.Load() records, lists, houses, scan, due, queue = {}, {}, {}, nil, 0, {} end
+function T.Load()
+    records, lists, houses, built, scan, due, queue, cargo, loaded = {}, {}, {}, {}, nil, 0, {}, {}, {}
+end
 local failed = 0
 function T.Tick()
     if try(function() return GameSession.SessionGUID end) == nil then return end

@@ -69,36 +69,42 @@ def check(name, got, want):
 G, R = "<font color='#6FCF5F'>", "<font color='#E05A4A'>"
 sel = lambda i, o=1: f'Selection.Object = objs[{i}]; Selection.Object.Area = areas[{o}] ' if o == 1 else f'Selection.Object = objs[{i}] '
 check('materials before first block', show('25000208', sel(7, 0), 1), '0 |  |  |  |  | 0 | 0')
-check('planks in sawmill', show('25000208', 'RefGuid = 2174 '), '1 | 12/12 | 0/0 | 0 | -12 | 2174 | 0')
+check('planks in sawmill', show('25000208', 'RefGuid = 2174 '), f'1 | 12/12 | 0/0 | {G}+12</font> | – | 2174 | 0')
 check('  raw material 1', show('25000208', '', 1), f'1 | 16,8/16,8 | 12/12 | {G}+4,8</font> | – | 2077 | 1')
 check('  raw material 2', show('25000208', '', 2), '0 |  |  |  |  | 0 | 0')
 check('wood in sawmill', show('25000206', 'RefGuid = 2077 '), f'1 | 16,8/16,8 | 12/12 | {G}+4,8</font> | – | 2077 | 0')
-check('cockles in house', show('25000205', 'Selection.Object = houses[1] ProductGuid = 2097 '), f'1 | 5,3/5,3 | 6,4/6,4 | {R}-2,3</font> | -1,2 | 2097 | 0')
-check('garum, need not researched', show('25000205', 'ProductGuid = 2139 '), '2 | 0/0 | 0/0 | 0 | 0 | 2139 | 0')
+check('cockles in house', show('25000205', 'Selection.Object = houses[1] ProductGuid = 2097 '), f'1 | 5,3/5,3 | 6,4/6,4 | {R}-1,1</font> | – | 2097 | 0')
+check('garum, need not researched', show('25000205', 'ProductGuid = 2139 '), '2 | 0/0 | 0/0 | 0 | – | 2139 | 0')
 garum = show('25000205', 'researched = true GameClock.PlayTime = GameClock.PlayTime + 9000 ProductGuid = 2139 ')
 check('garum, need researched', str(garum.startswith('1 | 0/0 | ') and '0/0 | 0/0' not in garum), 'True')
 run('researched = false GameClock.PlayTime = GameClock.PlayTime + 9000')
-check('trade good', show('25000151', 'RefGuid = 2088 '), f'2 | 0/0 | 0/0 | {G}+3</font> | +3 | 2088 | 0')
+check('trade good', show('25000151', 'RefGuid = 2088 '), '2 | 0/0 | 0/0 | 0 | – | 2088 | 0')
 check('market in a house: a service, no rows', show('25000205', 'Selection.Object = houses[1] ProductGuid = 2671 '), '0 |  |  |  |  | 2671 | 0')
 check('coal', show('25000151', 'RefGuid = 2085 '), f'1 | 5/11,2 | 3,5/5 | {G}+1,5</font> | – | 2085 | 0')
 run('economy8515 = areas[8515].Economy')
 storage = 'areas[8515].Economy = setmetatable({GetStorageTrend = function() return %s end, GetStorageAmount = function() return %s end, GetStorageCapacity = function() return 150 end}, {__index = areas[8451].Economy}) Selection.Object = {GUID = 5976, Area = areas[8515]} RefGuid = 2077 '
 row = lambda trend, amount: show('25000151', storage % (trend, amount)).split(' | ')[4]
-check('full storage hides a false import', row(9, 150), '–')
-check('almost full storage too', row(9, 145), '–')
-check('import with room left', row(9, 80), '+3')
-check('export with room left', row(2, 80), '-4')
-check('no record yet: small differences are only rounding', row(6.6, 80), '0')
-check('no record yet: a small export', row(5, 80), '-1')
+# the game's own trend is too coarse to tell trade from production, so it is not guessed from
+check('no record yet: no guess', row(2, 80), '–')
+check('no record yet: the balance is production and consumption', show('25000151', storage % (2, 80)).split(' | ')[3], f'{G}+6</font>')
 # with the record of the script part
-run('rec = {} require = function(n) assert(n == "qol-stats-tango") return {rate = function(id, g) return rec[id .. ":" .. g], 1, 2 end} end')
+run('rec, built, sold = {}, 0, 0 require = function(n) assert(n == "qol-stats-tango") return {rate = function(id, g) return rec[id .. ":" .. g], built, sold end} end')
 rate = lambda v, amount=80: (run(f'rec["8515:2077"] = {v}'), row(6, amount))[1]
 check('record: small export', rate(-0.97), '-1')
 check('record: small import with one decimal', rate(0.37), '+0,4')
 check('record: large export', rate(-11.7), '-11,7')
 check('record: nothing came or went', rate(0), '0')
 check('record: export out of a full storage', rate(-3.2, 150), '-3,2')
-check('record too short: as before', rate('nil', 150), '–')
+check('record too short', rate('nil'), '–')
+# sales and construction are tons in their own row, not a rate
+extra = lambda b, so: (run(f'built, sold = {b}, {so}'), ' | '.join(show('25000151', storage % (0, 80)).split(' | ')[3:5]) + ' ' +
+                       run(f'local r = {src["25000151"][0]} return r[8] .. " " .. r[9] .. " " .. r[10]'))[1]
+run('rec["8515:2077"] = 0')
+check('nothing sold or built: no row', extra(0, 0), f'{G}+6</font> | 0 0 0 t 0 t')
+check('sales and construction leave the balance alone', extra(10, 42), f'{G}+6</font> | 0 1 42 t 10 t')
+run('rec["8515:2077"] = nil')
+check('a sale shows before the record is long enough for a rate', extra(0, 42), f'{G}+6</font> | – 1 42 t 0 t')
+run('built, sold = 0, 0')
 balance = lambda v, amount=80, good=2077: (run(f'rec["8515:{good}"] = {v}'), show('25000151', storage % (0, amount) + f'RefGuid = {good} ').split(' | ')[3])[1]
 check('balance: the ship takes a part', balance(-5.5), f'{G}+0,5</font>'); check('balance: the ship takes too much', balance(-6.1), f'{R}-0,1</font>')
 check('balance: the ship takes it all', balance(-6.03), '0'); check('balance: no ship', balance(0), f'{G}+6</font>')
@@ -111,7 +117,7 @@ check('shortage with room left is red', show('25000151', storage % (0, 80) + 'Re
 run('rec = {}')
 run('areas[8515].Economy = economy8515')
 check('foreign island', show('25000151', 'Selection.Object = {Area = areas[1]} RefGuid = 2077 '), '0 |  |  |  |  | 2077 | 0')
-check('English decimals', show('25000151', 'Language.TextLanguage = 0 GameClock.PlayTime = 9000 Selection.Object = houses[1] RefGuid = 2097 '), f'1 | 5.3/5.3 | 6.4/6.4 | {R}-2.3</font> | -1.2 | 2097 | 0')
+check('English decimals', show('25000151', 'Language.TextLanguage = 0 GameClock.PlayTime = 9000 Selection.Object = houses[1] RefGuid = 2097 '), f'1 | 5.3/5.3 | 6.4/6.4 | {R}-1.1</font> | – | 2097 | 0')
 def ship(x, scene='TransferGoods', session=1):
     return (f'scene = "{scene}" Area.Current = areas[8451] RefGuid = 2077 Selection.Object = setmetatable({{GUID = 1, SessionGuid = {session}, Position2D = {{x = {x}, y = 0}}}}, '
             '{__index = function() error("Weak reference to CConstructionArea was null.") end}) ')
@@ -128,9 +134,9 @@ check('transfer: post in another province is ignored', show('25000151', ship(100
 check('ship cargo window: no rows', show('25000151', ship(90, 'OMShipUnit'), 1), GONE)
 check('trading post window: no second block', show('25000151', 'scene = "OMKontorWarehouse" Selection.Object = objs[1] ', 1), GONE)
 pause = 'for i, o in ipairs(objs) do if o.GUID == 5945 then o.Pausable.IsPaused = %s o.Factory.RelativeCycleTime = %d end end GameClock.PlayTime = GameClock.PlayTime + 9000 RefGuid = 2174 '
-check('paused sawmills', show('25000151', pause % ('i % 2 == 0', 30000)), '1 | 6/12 | 0/0 | 0 | -6 | 2174 | 0')
+check('paused sawmills', show('25000151', pause % ('i % 2 == 0', 30000)), f'1 | 6/12 | 0/0 | {G}+6</font> | – | 2174 | 0')
 run('for i, o in ipairs(objs) do if o.GUID == 5945 then o.Factory.CurrentProductivity = 0 o.Factory.Productivity = 0 end end')
-check('no workers', show('25000151', pause % ('false', 0)), '1 | 0/12 | 0/0 | 0 | 0 | 2174 | 0')
+check('no workers', show('25000151', pause % ('false', 0)), '1 | 0/12 | 0/0 | 0 | – | 2174 | 0')
 run('for i, o in ipairs(objs) do if o.GUID == 5976 then o.Factory.RelativeCycleTime = 25210 o.Factory.ProductivityUpgrade = 0.4 o.Factory.CurrentProductivity = 1 end end Language.TextLanguage = 1 GameClock.PlayTime = GameClock.PlayTime + 9000')
 check('boosted lumberjacks with a thinned forest keep their full rate', show('25000151', 'Selection.Object = objs[1] RefGuid = 2077 '), f'1 | 12/16,8 | 0/12 | {G}+12</font> | – | 2077 | 0')
 # incidents: "possible" keeps the full rate, other losses still count
@@ -172,10 +178,15 @@ burners('o.Factory.RelativeCycleTime = 21428 o.Factory.FreeAreaProductivityFacto
 # the record of what ships bring and take away: an island that makes 2, uses 1.05 and has a ship take the rest every 3 minutes
 trade = (ROOT / 'mod/qol-stats-tango/qol-stats-tango/qol-stats-tango.lua').read_text(encoding='utf-8')
 run('''GameSession = {SessionGUID = 1} GameClock = {CorporationTime = 1000000, PlayTime = 1}
-A = {ID = 77, IsOwnedByCurrentParticipant = true} F, amount, room = {gen = {}, genMax = {}, con = {}, conMax = {}, flow = {}}, {}, 200
+A = {ID = 77, KontorID = 11, IsOwnedByCurrentParticipant = true} F, amount, room = {gen = {}, genMax = {}, con = {}, conMax = {}, flow = {}}, {}, 200
 A.Economy = {GetStorageAmount = function(_, g) return math.floor(amount[g] or 0) end, GetStorageCapacity = function() return room end}
 Participants = {GetCurrentParticipantGUID = 41, ControlledAreaList = {A}}
-Scripts = {GetObjectGroupByProperty = function(_, p) return p == 1 and {{Area = A}} or {} end}
+-- one own ship at the island's trading post; what it takes on leaves the storage, what a trader takes just leaves
+slots, hold = {}, {} boat = {ID = 5, SessionGuid = 1, Position2D = {x = 10, y = 0}, ItemContainer = {
+  GetStackGUID = function(_, i) return slots[i + 1] or 0 end, GetStackSize = function(_, i) return hold[slots[i + 1]] or 0 end}}
+load = function(g, t) amount[g] = amount[g] - t if not hold[g] then slots[#slots + 1] = g end hold[g] = (hold[g] or 0) + t end
+Properties.TradeRouteVehicle = 4
+Scripts = {GetObject = function(_, id) return posts[id] end, GetObjectGroupByProperty = function(_, p) return p == 1 and {{Area = A}} or p == 4 and {boat} or {} end}
 sent = {} system = {log = function(s) sent[#sent + 1] = s end}
 good = function(g, gen, genMax, con, stock) F.gen[g] = gen F.genMax[g] = genMax F.con[g] = con F.conMax[g] = con F.flow[g] = gen - con amount[g] = stock end
 -- half a second per tick; ship(minute) may change the amounts once a minute
@@ -185,7 +196,7 @@ play = function(minutes, ship) for t = 1, minutes * 120 do GameClock.Corporation
 run('FAKE = function() return F end REC = (function() ' + trade.replace('WBC(area,', 'FAKE(area,') + '\nend)() REC.Load()')
 rec = lambda g: run(f'local v = REC.rate("77", {g}) return v and string.format("%.1f", v) or "nil"')
 run('good(2137, 2, 2, 1.05, 30) good(2156, 2, 2, 0.4, 10) good(2174, 12, 12, 0, 200) good(2141, 0, 0, 0.5, 90) good(2077, 6, 6, 0, 200) good(2112, 0, 0, 1.8, 200)')
-SHIP = 'function(m) if m % 3 == 0 then amount[2137] = 30 amount[2174] = amount[2174] - 36 amount[2112] = 200 end end'
+SHIP = 'function(m) if m % 6 == 0 then amount[2137] = 30 end if m % 3 == 0 then load(2174, 36) amount[2112] = 200 end if m % 6 == 3 then load(2137, amount[2137] - 1) end end'
 run(f'play(8, {SHIP})'); check('record: too short', rec(2137), 'nil')
 run(f'play(32, {SHIP})')
 near = lambda g, want: str(abs(float(rec(g)) - want) < 0.16)
@@ -197,6 +208,35 @@ check('record: good nobody has', rec(2085), '0.0'); check('record: unknown islan
 run('GameClock.CorporationTime = GameClock.CorporationTime - 900000'); check('record: an older save is loaded', rec(2137), 'nil')
 run('play(12)'); check('record: starts anew', rec(2137), '0.0')
 run('GameClock.CorporationTime = GameClock.CorporationTime + 600000'); check('record: long gap', rec(2137), 'nil')
+# figures that are a little off are not trade: a new building delivers late, stores inside buildings fill up
+run('GameClock.CorporationTime = GameClock.CorporationTime + 600000 F = {gen = {}, genMax = {}, con = {}, conMax = {}, flow = {}} amount = {}')
+run('good(31695, 3, 3, 1, 20) good(2102, 5, 5, 4, 100) good(2088, 0, 0, 0, 50)')
+run('play(15, function() amount[31695] = amount[31695] - 1.5 amount[2102] = amount[2102] - 1.2 end)')
+check('record: deliveries behind the figures are no export', rec(31695) + ' ' + rec(2102), '0.0 0.0')
+sold = lambda g: run(f'local s, b, so = REC.rate("77", {g}) return string.format("%.1f sold %.0f", s, so)')
+run('play(1, function() amount[2102] = amount[2102] - 42 end) play(14)')
+check('record: a trader takes 42 t: a sale, no export', sold(2102), '0.0 sold 42')
+run('play(1, function() amount[2102] = 90 end) play(1) play(1, function() load(2102, 30) amount[2102] = amount[2102] - 12 end) play(2)')
+check('record: what the ship takes on is export, the rest sold', str(abs(float(sold(2102).split()[2]) - 54) <= 1.5), 'True')
+run('boat.SessionGuid = 2 play(1, function() load(2102, 20) end) play(2) boat.SessionGuid = 1')
+check('record: a ship in another province took nothing here', str(abs(float(sold(2102).split()[2]) - 74) <= 1.5), 'True')
+run('play(1, function() amount[2088] = amount[2088] + 3 end) play(2)')
+check('record: a few tons of a good nobody makes', str(float(rec(2088)) > 0), 'True')
+# building costs are told apart from what ships carry off
+house, cost, n = re.search(r'[";](\d+):(2\d{3})=([1-9]\d*)[,;"]', trade[trade.index('local costs'):]).groups()
+run(f'''Properties.Building = 3 buildings = {{}}
+Scripts.GetObjectGroupByProperty = function(_, p) return p == 1 and {{{{Area = A}}}} or p == 3 and buildings or p == 4 and {{boat}} or {{}} end
+F = {{gen = {{}}, genMax = {{}}, con = {{}}, conMax = {{}}, flow = {{}}}} amount = {{}} good({cost}, 0, 0, 0, 1000)
+build = function(k, blueprint) for i = 1, k do buildings[#buildings+1] = {{GUID = {house}, Area = A, IsBlueprint = blueprint or false}} end end
+take = function(g, t) amount[g] = amount[g] - t end
+REC.Load() play(32)''')
+parts = lambda g: run(f'local s, b, so = REC.rate("77", {g}) return string.format("%.1f built %.0f sold %.0f", s * 30, b, so)')
+k = 20; t = k * int(n)
+run(f'build({k}) take({cost}, {t}) play(2)'); check('building: its cost is no export', parts(cost), f'0.0 built {t} sold 0')
+run(f'build({k}, true) take({cost}, {t}) play(2)'); check('building: a blueprint costs nothing', parts(cost), f'0.0 built {t} sold {t}')
+run(f'build({k}) take({cost}, {t}) load({cost}, 30) play(2)'); check('building: a ship loads at the same time', parts(cost), f'-30.0 built {2 * t} sold {t}')
+run(f'take({cost}, {t}) play(0.5) build({k}) play(2)'); check('building: seen a moment after the goods left', parts(cost), f'-30.0 built {3 * t} sold {t}')
+run(f'buildings = {{}} play(2)'); check('building: demolished', parts(cost), f'-30.0 built {3 * t} sold {t}')
 check('record: no errors', run('return table.concat(sent, " / ")'), '')
 import time; t = time.perf_counter()
 for _ in range(100): show('25000208', 'RefGuid = 2174 ')

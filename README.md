@@ -10,6 +10,7 @@ Hover a good and see at once whether your island makes enough of it. No need to 
 - **Shop:** consumption, current / possible
 - **Balance:** production minus consumption, plus what the ships bring or take away; green for a surplus, red for a shortage (not red while the storage is full)
 - **Ship:** what comes in or goes out through trade and shipping
+- **Sales and construction** (row with the coin and the construction icon): on the left what was sold to others (what leaves the storage without an own ship taking it on board), on the right what went into new buildings, both as tons within the last 30 minutes of game time
 
 "Possible" means every building runs at full output. Paused buildings and buildings without workers count here too. Missing trees or fields lower it.
 
@@ -33,9 +34,10 @@ Hover a good and see at once whether your island makes enough of it. No need to 
 
 ## Good to know
 
-- The import value is an average over the last 30 minutes of game time, which the mod keeps track of itself. Very small amounts (below about 0.2 to 0.5 per minute, more for goods with a high turnover) show as 0. Construction costs count as goods going out. While a storage stays almost full, trade can be missed and shows as 0.
-- For the first 10 minutes of game time after loading a save, the import value is a rough figure in whole numbers, and "–" if the storage is almost full.
-- Boosts that change what residences consume, and extra goods from boosts, are not part of production and consumption. They show up in the ship row instead.
+- The import value is an average over the last 30 minutes of game time, which the mod keeps track of itself. Only what arrives or leaves at once is counted: more than 2 t plus what the island's buildings make and use in about half a minute. Smaller loads do not show up. A single load counts for 30 minutes (42 t picked up = -1.4 per minute). While a storage stays almost full, trade can be missed and shows as 0.
+- Construction costs and sales count neither as ship traffic nor in the balance. Construction is what leaves up to the costs of newly placed buildings. A sale is anything else that no own ship takes on board, so it also includes what goes into ships, units or quests.
+- For the first 10 minutes of game time after loading a save, no import value is known yet and it shows "–".
+- Boosts that change what residences consume, and extra goods from boosts, are not part of production and consumption.
 - While the game is paused, the numbers do not update.
 - The mod only reads values and does not change gameplay.
 

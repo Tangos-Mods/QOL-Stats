@@ -9,6 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEBUG = '--debug' in sys.argv
 LABEL, ROWS = 1980117000, 1980117001          # text "Bilanz" in every language, shared rows; own range 1980117000-1980117999
 GEAR, SHOP, SHIP, BALANCE_TEXT = 80233, 29310, 42764, '-6910768626546451500'
+MONEY, BUILD = 1010017, 29309                 # assets whose icons mark what was sold and what went into buildings
 
 def house_table(path):
     """house:population:product=rate[/need],... per house type; a negative rate marks needs that only a boost unlocks,
@@ -48,6 +49,27 @@ def goods(path):
     text = open(path, encoding='utf-8').read()
     return ','.join(re.search(r'<GUID>(\d+)', a).group(1) for a in re.findall(r'<Asset>(.*?)</Asset>', text, re.S)
                     if '<Template>Product<' in a and '<StorageLevel>Building<' in a and '<IsAbstract>1' not in a)
+
+def costs(path):
+    """building:good=tons,... what placing a building takes out of the storages."""
+    assets = {}
+    for a in re.findall(r'<Asset>(.*?)</Asset>', open(path, encoding='utf-8').read(), re.S):
+        g = re.search(r'<GUID>(\d+)', a)
+        if g: assets[g.group(1)] = a
+    stored = set(goods(path).split(','))
+    out = []
+    for guid, a in assets.items():
+        cost = None
+        while a and not cost:                               # variants of a building inherit its costs
+            cost = re.search(r'<Cost>(.*?)</Cost>', a, re.S)
+            base = re.search(r'<BaseAssetGUID>(\d+)', a)
+            a = assets.get(base.group(1)) if base else None
+        if not cost: continue
+        per = re.search(r'<ItemsPerCost>(\d+)', cost.group(1))
+        items = [f'{g}={int(n) / int(per.group(1) if per else 1):g}'
+                 for g, n in re.findall(r'<Ingredient>(\d+)</Ingredient>\s*<Amount>(\d+)</Amount>', cost.group(1)) if g in stored]
+        if items: out.append(guid + ':' + ','.join(items))
+    return ';'.join(out)
 
 def events(path):
     """buff=loss in percent: what incidents take from production buildings for a while."""
@@ -92,6 +114,7 @@ shared = ''.join([
     row(group(full), f'{{AssetData({LABEL}).Text}} {{WBT[4]}}', '{WBT[5]}', '', guid(SHIP)),
     row(group(only, main), '', '{WBT[5]}', '', guid(SHIP)),
     row(group(only, raw), '', '{WBT[5]}', own, guid(SHIP)),
+    row(group(('{WBT[8]}', 1)), '{WBT[9]}', '{WBT[10]}', guid(MONEY), guid(BUILD)),
     row(group(('{WBT[1]}', 9)), 'Warenbilanz: {WBT[2]}') if DEBUG else '',
 ])
 template = (f'<ModOp Type="add" Path="//InfoTips"><InfoTipData><Guid>{ROWS}</Guid><IsTemplate>True</IsTemplate><Owner />{shared}'
@@ -101,7 +124,7 @@ def use(source):
     return (f'<InfoElement Type="Template">{group()}<TemplateGUID>{ROWS}</TemplateGUID><Variables><None><ID>{ROWS}</ID>'
             f'<Name>WBT</Name><Source>{escape(source)}</Source></None></Variables></InfoElement>')
 
-FAIL = f'return table.pack({9 if DEBUG else 0}, {"tostring(r)" if DEBUG else chr(34) * 2}, "", "", "", 0, 0)'
+FAIL = f'return table.pack({9 if DEBUG else 0}, {"tostring(r)" if DEBUG else chr(34) * 2}, "", "", "", 0, 0, 0, "", "")'
 def good(mode, var):
     return use(f'(function(g) local ok, r = pcall(function() {inline} return WBF({mode}, g) end) '
                f'if ok then r[7] = 0 return r end {FAIL} end)({var})')
@@ -111,8 +134,8 @@ def material(i):
     return use('(function(i) local ok, r = pcall(function() local n = 0 '
                'for _, p in pairs(Selection.Object.Factory.Inputs) do n = n + 1 '
                'if n == i then local t = WBF(1, p.Product.Guid) t[7] = 1 return t end end '
-               'return table.pack(0, "", "", "", "", 0, 0) end) '
-               f'if ok then return r end return table.pack(0, "", "", "", "", 0, 0) end)({i})')
+               'return table.pack(0, "", "", "", "", 0, 0, 0, "", "") end) '
+               f'if ok then return r end return table.pack(0, "", "", "", "", 0, 0, 0, "", "") end)({i})')
 
 TREND = '{Selection.Object.Area.Economy:GetStorageTrend(RefGuid) ~SignedRounded}'
 CYCLE = '{Static.Factory.GetCycleTime(RefGuid) ~Time}'
@@ -135,10 +158,10 @@ write('mod/qol-stats-tango/data/base/config/export/assets.xml',
 write('mod/qol-stats-tango/LICENSE.txt', 'QOL Stats (Tango). Copyright (c) 2026 Pankraz01 (Tango). Source: https://github.com/Tangos-Mods/QOL-Stats\n\n' + (ROOT / 'LICENSE').read_text(encoding='utf-8'))
 # the record of what ships bring and take away; the tooltips ask it by its module name
 write('mod/qol-stats-tango/qol-stats-tango/qol-stats-tango.lua', '-- Copyright (c) 2026 Pankraz01 (Tango). GPL-3.0, see LICENSE.txt. Source: https://github.com/Tangos-Mods/QOL-Stats\n' + calc + '\n'
-      + (ROOT / 'src/trade.lua').read_text(encoding='utf-8').replace('@GOODS@', goods(sys.argv[1])))
+      + (ROOT / 'src/trade.lua').read_text(encoding='utf-8').replace('@GOODS@', goods(sys.argv[1])).replace('@COSTS@', costs(sys.argv[1])))
 setup = {'RequiresNewGame': False, 'SafeToRemove': True, 'Multiplayer': True, 'Campaign': True}
 write('mod/qol-stats-tango/modinfo.json', json.dumps({
-    'Anno': 8, 'Version': '1.0.1', 'ModID': 'qol-stats-tango', 'Difficulty': 'unchanged',
+    'Anno': 8, 'Version': '1.1.0', 'ModID': 'qol-stats-tango', 'Difficulty': 'unchanged',
     'Category': {'English': 'UI', 'German': 'Oberfläche'},
     'ModName': {'English': 'QOL Stats (Tango)', 'German': 'QOL Stats (Tango)'},
     'Description': {
