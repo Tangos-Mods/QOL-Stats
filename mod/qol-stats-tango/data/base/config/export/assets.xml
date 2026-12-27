@@ -2,4 +2,20 @@
 <ModOp Type="addNextSibling" GUID="115266">
 <Asset><Template>Text</Template><Values><Standard><GUID>1980117000</GUID><Name>QOL Stats Label</Name></Standard><Text><OasisId>-6910768626546451500</OasisId></Text></Values></Asset>
 </ModOp>
+<ModOp Append="//Asset[Values/Standard/GUID='1980117000']"><Asset><Template>Production</Template><Values><Standard><GUID>1980117010</GUID><Name>QOL Stats Needs</Name></Standard><FactoryBase><FactoryInputs /><FactoryOutputs /></FactoryBase></Values></Asset><Asset><Template>Production</Template><Values><Standard><GUID>1980117011</GUID><Name>QOL Stats Goods</Name></Standard><FactoryBase><FactoryInputs /><FactoryOutputs /></FactoryBase></Values></Asset><Asset><Template>Production</Template><Values><Standard><GUID>1980117012</GUID><Name>QOL Stats Heirs</Name></Standard><FactoryBase><FactoryInputs /><FactoryOutputs /></FactoryBase></Values></Asset></ModOp>
+<ModOp Add="//Values/Residence7/NeedsList/Item[Need and NeedConsumptionRate]"><QolRow><Item><Product><ModValue Insert="../../../Need/text()" /></Product><Amount><ModValue Insert="round(../../../NeedConsumptionRate * 10000000) * 10 + count(../../../IsOnlyAvailableThroughBuff[.='1']) + 2 * count(../../../../Item[VectorElement/InheritedIndex][1])" /></Amount></Item><Item><Product><ModValue Insert="../../../../../../Standard/GUID/text()" /></Product><Amount><ModValue Insert="../../../../../PopulationLevel/text()" /></Amount></Item></QolRow></ModOp>
+<ModOp Add="//Values[Product/StorageLevel='Building' and not(Product/IsAbstract='1')]"><QolRow><Item><Product><ModValue Insert="../../../Standard/GUID/text()" /></Product><Amount>1</Amount></Item></QolRow></ModOp>
+<ModOp Add="//Values[FactoryBase/NeedsFuelInput='1']"><QolRow><Item><Product><ModValue Insert="../../../Standard/GUID/text()" /></Product><Amount>1</Amount></Item></QolRow></ModOp>
+<ModOp Add="//Asset[BaseAssetGUID]/Values[not(FactoryBase/NeedsFuelInput='0') and not(Product/IsAbstract='1') and not(Product/StorageLevel!='Building')]"><QolRowBase><Item><Product><ModValue Insert="../../../Standard/GUID/text()" /></Product><Amount><ModValue Insert="../../../../BaseAssetGUID/text()" /></Amount></Item></QolRowBase></ModOp>
+<ModOp Add="//Values[Residence7/PopulationLevel]"><QolRowLevel><Item><Product><ModValue Insert="../../../Standard/GUID/text()" /></Product><Amount><ModValue Insert="../../../Residence7/PopulationLevel/text()" /></Amount></Item></QolRowLevel></ModOp>
+<ModOp Add="//Values[Residence7/NeedsList and not(Residence7/NeedsList/Item/VectorElement/InheritedIndex)]"><QolRowLevel><Item><Product><ModValue Insert="../../../Standard/GUID/text()" /></Product><Amount>0</Amount></Item></QolRowLevel></ModOp>
+<ModOp Add="//Values[Standard/GUID='1980117010']/FactoryBase/FactoryInputs" Content="//NeedsList/Item/QolRow/Item[1]" />
+<ModOp Add="//Values[Standard/GUID='1980117010']/FactoryBase/FactoryOutputs" Content="//NeedsList/Item/QolRow/Item[2]" />
+<ModOp Add="//Values[Standard/GUID='1980117011']/FactoryBase/FactoryInputs" Content="//Values[Product]/QolRow/Item" />
+<ModOp Add="//Values[Standard/GUID='1980117011']/FactoryBase/FactoryOutputs" Content="//Values[FactoryBase]/QolRow/Item" />
+<ModOp Add="//Values[Standard/GUID='1980117012']/FactoryBase/FactoryInputs" Content="//Values/QolRowBase/Item" />
+<ModOp Add="//Values[Standard/GUID='1980117012']/FactoryBase/FactoryOutputs" Content="//Values/QolRowLevel/Item" />
+<ModOp Remove="//QolRow" />
+<ModOp Remove="//QolRowBase" />
+<ModOp Remove="//QolRowLevel" />
 </ModOps>

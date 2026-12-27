@@ -18,6 +18,36 @@ for guid, list in string.gmatch("@COSTS@", "(%d+):([^;]+)") do
     costs[tonumber(guid)] = c
 end
 
+-- goods of other mods, listed by the patch in assets.xml, and what the buildings of other mods cost
+local learned = false
+local function learn()
+    for _, p in pairs(Static.Factory.GetInputs(@MORE@)) do
+        local g = p.Product.Guid
+        learned = true
+        if not listed[g] then goods[#goods + 1] = g listed[g] = true end
+    end
+    local again = true
+    while again do                  -- goods derived from others
+        again = false
+        for _, p in pairs(Static.Factory.GetInputs(@HEIRS@)) do
+            local g = p.Product.Guid
+            if listed[p.Amount] and not listed[g] then goods[#goods + 1] = g listed[g] = true again = true end
+        end
+    end
+end
+local function price(guid)
+    if costs[guid] == nil then
+        local c = {}
+        pcall(function()
+            for _, p in pairs(ToolOneHelper:GetBuildCost(guid).Costs) do
+                if listed[p.ProductGUID] and p.Amount > 0 then c[p.ProductGUID] = p.Amount end
+            end
+        end)
+        costs[guid] = next(c) and c or false
+    end
+    return costs[guid]
+end
+
 local records, lists, houses, built, scan, due, queue = {}, {}, {}, {}, nil, 0, {}
 local cargo, loaded, ticks = {}, {}, 0   -- what each own ship carries; what they took on at each island since its last entry
 
@@ -32,6 +62,7 @@ end
 -- one part of the way through all buildings: which island has which factories, houses and buildings that cost goods
 local function look()
     if scan == nil then
+        if not learned then pcall(learn) end
         local owner = Participants.GetCurrentParticipantGUID
         scan = { at = 1, lists = {}, houses = {}, built = {}, all = {} }
         for _, o in pairs(Scripts:GetObjectGroupByProperty(Properties.Factory7, owner)) do scan.all[#scan.all + 1] = o end
@@ -52,7 +83,7 @@ local function look()
                 if not o.IsBlueprint and not o.Residence.IsAbandoned and not (try(function() return o.Health.IsRuinStateActive end) == true) then
                     count(scan.houses, id, o.GUID)
                 end
-            elseif costs[o.GUID] and not o.IsBlueprint then
+            elseif not o.IsBlueprint and price(o.GUID) then
                 count(scan.built, id, o.GUID)
             end
         end)

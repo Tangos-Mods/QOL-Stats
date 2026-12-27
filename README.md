@@ -12,6 +12,8 @@ Hover a good and see at once whether your island makes enough of it. No need to 
 - **Ship:** what comes in or goes out through trade and shipping
 - **Sales and construction** (row with the coin and the construction icon): on the left what was sold to others (what leaves the storage without an own ship taking it on board), on the right what went into new buildings, both as tons within the last 30 minutes of game time
 
+Where the game itself does not say how much is in stock (needs in a residence, construction menu, goods transfer), the tooltip also has a line with the island's stock of the good.
+
 "Possible" means every building runs at full output. Paused buildings and buildings without workers count here too. Missing trees or fields lower it.
 
 ## Where to find it
@@ -37,6 +39,7 @@ Hover a good and see at once whether your island makes enough of it. No need to 
 - The import value is an average over the last 30 minutes of game time, which the mod keeps track of itself. Only what arrives or leaves at once is counted: more than 2 t plus what the island's buildings make and use in about half a minute. Smaller loads do not show up. A single load counts for 30 minutes (42 t picked up = -1.4 per minute). While a storage stays almost full, trade can be missed and shows as 0.
 - Construction costs and sales count neither as ship traffic nor in the balance. Construction is what leaves up to the costs of newly placed buildings. A sale is anything else that no own ship takes on board, so it also includes what goes into ships, units or quests.
 - For the first 10 minutes of game time after loading a save, no import value is known yet and it shows "–".
+- Goods, workshops and residences of other mods are included. The mod reads them from the game when it starts, so it needs no update when the other mod changes. Restart the game after switching other mods on or off.
 - Boosts that change what residences consume, and extra goods from boosts, are not part of production and consumption.
 - While the game is paused, the numbers do not update.
 - The mod only reads values and does not change gameplay.
@@ -54,6 +57,7 @@ Get the mod from [mod.io](https://mod.io/g/anno-117-pax-romana/m/qol-stats-tango
 ```
 python src/build.py <assets.xml>      # the game's assets.xml, taken from its .rda archives
 python src/test_calc.py               # checks the results against a mock of the game, needs a lua51.dll
+python src/test_patch.py <assets.xml> # checks what the patch collects, also from a made-up other mod
 ```
 
 The calculation is in [src/calc.lua](src/calc.lua), the record behind the import value in [src/trade.lua](src/trade.lua). The files in `mod` are generated from both.

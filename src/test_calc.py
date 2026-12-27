@@ -118,6 +118,25 @@ run('rec = {}')
 run('areas[8515].Economy = economy8515')
 check('foreign island', show('25000151', 'Selection.Object = {Area = areas[1]} RefGuid = 2077 '), '0 |  |  |  |  | 2077 | 0')
 check('English decimals', show('25000151', 'Language.TextLanguage = 0 GameClock.PlayTime = 9000 Selection.Object = houses[1] RefGuid = 2097 '), f'1 | 5.3/5.3 | 6.4/6.4 | {R}-1.1</font> | – | 2097 | 0')
+# the stock of the island, only where the game's own tooltip does not show it already
+stock = lambda tip, setup, nth=0: run(setup + f' local r = {src[tip][nth]} return r[11] .. " " .. r[12]')
+check('stock: need in a house', stock('25000205', 'Selection.Object = houses[1] ProductGuid = 2097 '), '1 0/200')
+check('stock: a service has none', stock('25000205', 'ProductGuid = 2671 '), '0 ')
+check('stock: product of a building, the game shows it', stock('25000208', sel(7, 0) + 'RefGuid = 2174 ')[0], '0')
+check('stock: raw material below the product, it has its own tooltip', stock('25000208', '', 1)[0], '0')
+check('stock: raw material that does not exist', stock('25000208', '', 2), '0 ')
+check('stock: raw material on its own, the game shows it', stock('25000206', 'RefGuid = 2077 ')[0], '0')
+check('stock: trading post, the game shows it', stock('25000151', 'RefGuid = 2085 ')[0], '0')
+check('stock: build menu', stock('25000020', 'Area.Current = areas[8515] RefGuid = 5977 '), '1 149/150')
+check('stock: foreign island', stock('25000020', 'Area.Current = areas[1] RefGuid = 5977 '), '0 ')
+run('Area.Current = areas[8451] amount77 = areas[8451].Economy.GetStorageAmount areas[8451].Economy.GetStorageAmount = function() return 41.6 end')
+check('stock: whole tons', stock('25000205', 'ProductGuid = 2097 '), '1 42/200')
+run('areas[8451].Economy.GetStorageAmount = function() error("no storage") end')
+check('stock: unknown, no row', stock('25000205', 'ProductGuid = 2097 '), '0 ')
+run('areas[8451].Economy.GetStorageAmount = amount77')
+look = [(e.get('Type'), e.findtext('Text/TextId'), e.findtext('Text/Text'), e.findtext('LeftIcon/IconText'), e.findtext('Value/Text')) for e in root[0].iter('InfoElement') if e.findtext('.//Condition') == '{WBT[11]}']
+check('stock: looks like the rows of the game', str(look), str([('SeparatorLine', '0', None, None, None), ('Subheader', '-6916792298682888435', None, None, None),
+      ('TextValue', '0', '{AssetData(WBT[6]).Text}', '{AssetData(WBT[6]).Icon}', '{WBT[12]}')]))
 def ship(x, scene='TransferGoods', session=1):
     return (f'scene = "{scene}" Area.Current = areas[8451] RefGuid = 2077 Selection.Object = setmetatable({{GUID = 1, SessionGuid = {session}, Position2D = {{x = {x}, y = 0}}}}, '
             '{__index = function() error("Weak reference to CConstructionArea was null.") end}) ')
@@ -132,6 +151,9 @@ check('transfer: gamepad on the ship side, no rows', show('25000151', 'cargo.Hov
 run('cargo.FocusedIndex = -1')
 check('transfer: post in another province is ignored', show('25000151', ship(100), 1), f'1 | 16,8/16,8 | 12/12 | {G}+4,8</font> | – | 2077 | 0')
 check('ship cargo window: no rows', show('25000151', ship(90, 'OMShipUnit'), 1), GONE)
+check('stock: goods transfer, island side', stock('25000151', ship(400), 1), '1 200/200')
+check('stock: goods transfer, ship side', stock('25000151', 'cargo.HoveredIndex = 0 ' + ship(400), 1)[0], '0')
+run('cargo.HoveredIndex = -1')
 check('trading post window: no second block', show('25000151', 'scene = "OMKontorWarehouse" Selection.Object = objs[1] ', 1), GONE)
 pause = 'for i, o in ipairs(objs) do if o.GUID == 5945 then o.Pausable.IsPaused = %s o.Factory.RelativeCycleTime = %d end end GameClock.PlayTime = GameClock.PlayTime + 9000 RefGuid = 2174 '
 check('paused sawmills', show('25000151', pause % ('i % 2 == 0', 30000)), f'1 | 6/12 | 0/0 | {G}+6</font> | – | 2174 | 0')
@@ -174,6 +196,81 @@ burners = lambda what: run(f'for i, o in ipairs(objs) do if o.GUID == 5977 and o
 burners('o.Factory.ProductivityUpgrade = 0.4'); check('possible: full forest', coal(), '11.20')
 burners('o.Factory.RelativeCycleTime = 25210 o.Factory.FreeAreaProductivityFactor = 0.85 break'); check('possible: a burner with 68 of 80 trees counts 85 %', coal(), '10.78')
 burners('o.Factory.RelativeCycleTime = 21428 o.Factory.FreeAreaProductivityFactor = nil o.Factory.ProductivityUpgrade = nil')
+
+# houses, burners, services and goods of other mods: the patch in assets.xml lists them in two assets for the scripts
+run('''inputs, products, abstract, before = {}, {[900101] = 900201, [900102] = 900202, [900103] = 900203, [900104] = 900204, [2665] = 2097}, {[900205] = true}, #houses
+Static.Factory.GetInputs = function(g) return inputs[g] end
+GetProductFromNeed = function(need) return products[need] or 0 end GetProductAssetData = function(g) return {IsAbstract = abstract[g] or false} end
+satisfied = 1 areas[8451].Economy.GetSatisfaction = function(_, pop, g) assert(pop) return g == 900202 and satisfied or 1 end
+Unlock.IsUnlocked = function(_, g) if g == 900103 then return unlocked end return true end unlocked = false
+for i = 1, 10 do houses[#houses+1] = {GUID = 900001, IsBlueprint = false, Area = areas[8451], Residence = {IsAbandoned = false}, Health = {IsRuinStateActive = false}} end
+lists = function(rows) inputs[1980117010], outputs[1980117010] = {}, {} for i, r in ipairs(rows) do
+  inputs[1980117010][i] = {Product = {Guid = r[2]}, Amount = r[3]} outputs[1980117010][i] = {Product = {Guid = r[1]}, Amount = r[4] or 900009} end end
+again = function() WBF = nil WBC = nil end''')
+eats = lambda g: (show('25000151', 'Selection.Object = objs[1] RefGuid = 1 GameClock.PlayTime = GameClock.PlayTime + 9000 '), run(f'return string.format("%.3f", WBC(areas[8451]).con[{g}] or 0)'))[1]
+vanilla = eats(2097)
+check('other mods: without the lists an unknown house eats nothing', eats(900201), '0.000')
+# house, need, rate in units of 10 to the -7 with one more digit for needs that only a boost unlocks; difficulty 1.25
+run('lists({{900001, 900101, 2000000}, {900001, 900102, 1000001}, {900001, 900103, 1000000}, {900001, 900199, 1000000}}) again()')
+check('other mods: a new house eats', eats(900201), '0.250')
+check('other mods: a need behind a boost', eats(900202), '0.125')
+run('satisfied = 0'); check('other mods: the same without the boost', eats(900202), '0.000')
+check('other mods: a need still locked', eats(900203), '0.000')
+run('unlocked = true'); check('other mods: the same need unlocked', eats(900203), '0.125')
+check('other mods: houses the lists do not name keep their needs', eats(2097), vanilla)
+run('lists({{6475, 2665, 100000}, {6475, 900104, 1000000}}) again()')
+check('other mods: a changed vanilla house, new need', eats(900204), run('return string.format("%.3f", 42 * 0.01 * 1.25)'))
+check('other mods: a changed vanilla house, new rate', str(eats(2097) != vanilla), 'True')
+run('lists({{6475, 900199, 100000}}) again()')
+check('other mods: a vanilla house with a need nobody knows stays as it was', eats(2097), vanilla)
+run('lists({{6475, 900104, 100000}}) outputs[1980117010] = nil again()')
+check('other mods: half a list changes nothing', eats(2097), vanilla)
+run('lists({{6475, 900104, 100000}, {6475, 900104, 100000}}) table.remove(inputs[1980117010], 1) again()')
+check('other mods: lists that do not belong together change nothing', eats(2097), vanilla)
+run('lists({}) again()'); check('other mods: an empty list changes nothing', eats(2097), vanilla)
+# a house without needs of its own has those of the house it is derived from; it may be derived over several steps, in any order
+heirs = lambda pairs, own='': run('inputs[1980117012] = {' + ','.join('{Product = {Guid = %s}, Amount = %s}' % p for p in pairs) + '} outputs[1980117012] = {' + own + '} again()')
+run('for i = before + 1, #houses do houses[i].GUID = 900003 end lists({{900001, 900101, 2000000}})')
+heirs([(900003, 900002), (900002, 900001), (900055, 900054)]); check('other mods: a house derived from a new one', eats(900201), '0.250')
+heirs([(900002, 900001)]); check('other mods: derived from something unknown', eats(900201), '0.000')
+run('levels = {} GetSatisfaction, areas[8451].Economy.GetSatisfaction = areas[8451].Economy.GetSatisfaction, function(_, pop, g) if g == 900201 then levels[pop] = true end return 1 end')
+heirs([(900003, 900001)]); eats(1); check('other mods: population of a derived house', run('return tostring(next(levels))'), '900009')
+run('levels = {}'); heirs([(900003, 900001)], '{Product = {Guid = 900003}, Amount = 900010}'); eats(1); check('other mods: a derived house with its own population', run('return tostring(next(levels)) .. tostring(next(levels, next(levels)))'), '900010nil')
+run('lists({{900001, 900101, 2000000}, {900003, 900101, 1000000}})'); heirs([(900003, 900001)]); check('other mods: a derived house with its own needs', eats(900201), '0.125')
+run('levels = {} lists({{900001, 900101, 2000000}, {900002, 900101, 1000000, 0}})')          # 900002 says nothing about its population
+heirs([(900003, 900002), (900002, 900001)]); eats(1); check('other mods: population over several steps, the last one listed first', run('return tostring(next(levels)) .. tostring(next(levels, next(levels)))'), '900009nil')
+check('other mods: needs over several steps, the last one listed first', eats(900201), '0.125')
+heirs([(900003, 900002), (900002, 900003)]); check('other mods: derived in a circle, which does not hang', eats(900201), '0.125')
+# a list of needs that refers to entries of the base only adds to them: 2 more in the last digit
+run('lists({{900001, 900101, 2000000}, {900003, 900102, 1000002}, {900003, 900103, 1000003}})'); heirs([(900003, 900001)])
+check('other mods: a derived house with one more need keeps those of its base', eats(900201) + ' ' + eats(900202) + ' ' + eats(900203), '0.250 0.125 0.125')
+run('satisfied = 0 lists({{900001, 900101, 2000000}, {900003, 900102, 1000003}}) areas[8451].Economy.GetSatisfaction = GetSatisfaction'); heirs([(900003, 900001)])
+check('other mods: the additional need may depend on a boost', eats(900201) + ' ' + eats(900202), '0.250 0.000'); run('satisfied = 1')
+# 0 in the last list: the house has a list of its own, even if there are no goods in it
+run('lists({{900001, 900101, 2000000}})'); heirs([(900003, 900001)], '{Product = {Guid = 900003}, Amount = 0}')
+check('other mods: a derived house that only needs services', eats(900201), '0.000')
+heirs([(900003, 900001)], '{Product = {Guid = 900001}, Amount = 0}'); check('other mods: derived from a house with its own list', eats(900201), '0.250')
+run('levels = {} lists({{900003, 900101, 1000000, 0}}) areas[8451].Economy.GetSatisfaction = function(_, pop, g) if g == 900201 then levels[pop] = true end return 1 end')
+heirs([(900003, 900002)], '{Product = {Guid = 900002}, Amount = 900010}'); eats(1)
+check('other mods: population of a base that needs no goods', run('return tostring(next(levels)) .. tostring(next(levels, next(levels)))'), '900010nil'); run('areas[8451].Economy.GetSatisfaction = GetSatisfaction')
+run('lists({{900001, 900101, 2000000}})'); heirs([(6475, 900001)]); check('other mods: a vanilla house made to derive from a new one', eats(900201), run('return string.format("%.3f", 42 * 0.02 * 1.25)'))
+# houses of the game that another mod has freed from all needs are missing in the first list but not in the last one
+freed = ','.join('{Product = {Guid = %s}, Amount = 1}' % h for h in (6475, 6414))
+run('lists({{900001, 900101, 2000000}})'); heirs([], freed); check('other mods: vanilla houses without needs eat nothing', eats(2097) + ' ' + eats(900201), '0.000 0.000')
+run('lists({})'); heirs([], freed); check('other mods: no house needs anything any more', eats(2097), '0.000')
+run('for i = before + 1, #houses do houses[i].GUID = 900001 end areas[8451].Economy.GetSatisfaction = GetSatisfaction inputs[1980117012], outputs[1980117012] = nil, nil lists({}) again()')
+check('other mods: a service, no rows', show('25000205', 'Selection.Object = houses[1] ProductGuid = 900205 '), '0 |  |  |  |  | 900205 | 0')
+check('other mods: a new good has rows', show('25000205', 'ProductGuid = 900201 ')[:2], '2 ')
+coal = lambda: run('return string.format("%.2f", WBC(areas[8451]).conMax[2085])')
+run('objs[#objs+1] = {GUID = 900301, IsBlueprint = false, Area = areas[8451], Pausable = {IsPaused = false}, Factory = {CycleTime = 60000, RelativeCycleTime = 60000, Productivity = 1, CurrentProductivity = 1, FuelDurationPerTon = 120000, Inputs = {}}} outputs[900301] = {{Product = {Guid = 900201}, Amount = 1}}')
+plain = re.search(r'gmatch\("([\d,]+)", "%d\+"\) do burners', (ROOT / 'mod/qol-stats-tango/qol-stats-tango/qol-stats-tango.lua').read_text(encoding='utf-8')).group(1).split(',')
+burn = lambda *guids: (run('outputs[1980117011] = {' + ','.join('{Product = {Guid = %s}, Amount = 1}' % g for g in guids) + '} again()'), eats(1), float(coal()))[2]
+known = burn(*plain)
+check('other mods: a workshop that burns coal', f'{burn(*plain, 900301) - known:.2f}', '0.50')
+heirs([(900301, 900302), (900302, 5947)]); check('other mods: a workshop derived from one that burns coal', f'{burn(*plain) - known:.2f}', '0.50'); run('inputs[1980117012] = nil')
+check('other mods: workshops that no longer need coal', f'{burn(*(g for g in plain if g != "5947")) - known:.2f}', '-3.00')
+check('other mods: without the list the known burners stay', f'{burn():.2f}', f'{known:.2f}')
+run('objs[#objs] = nil for i = #houses, before + 1, -1 do houses[i] = nil end inputs, outputs[1980117010], outputs[1980117011] = {}, nil, nil Unlock.IsUnlocked = function() return true end again()'); eats(1)
 
 # the record of what ships bring and take away: an island that makes 2, uses 1.05 and has a ship take the rest every 3 minutes
 trade = (ROOT / 'mod/qol-stats-tango/qol-stats-tango/qol-stats-tango.lua').read_text(encoding='utf-8')
@@ -237,6 +334,16 @@ run(f'build({k}, true) take({cost}, {t}) play(2)'); check('building: a blueprint
 run(f'build({k}) take({cost}, {t}) load({cost}, 30) play(2)'); check('building: a ship loads at the same time', parts(cost), f'-30.0 built {2 * t} sold {t}')
 run(f'take({cost}, {t}) play(0.5) build({k}) play(2)'); check('building: seen a moment after the goods left', parts(cost), f'-30.0 built {3 * t} sold {t}')
 run(f'buildings = {{}} play(2)'); check('building: demolished', parts(cost), f'-30.0 built {3 * t} sold {t}')
+# a good and a building of another mod: the good is listed by the patch, the costs come from the game
+run('''inputs[1980117011] = {{Product = {Guid = 900201}, Amount = 1}} asked = 0
+inputs[1980117012] = {{Product = {Guid = 900207}, Amount = 900206}, {Product = {Guid = 900206}, Amount = 900201}}
+ToolOneHelper.GetBuildCost = function(_, g) asked = asked + 1 return {Costs = g == 900401 and {{ProductGUID = 1010017, Amount = 500}, {ProductGUID = 900201, Amount = 7}} or {}} end
+good(900201, 0, 0, 0, 500) good(900207, 0, 0, 0, 500) buildings = {} REC.Load() play(32)''')
+run('play(1, function() load(900201, 60) end) play(2)'); check('other mods: a ship takes a new good', parts(900201), '-60.0 built 0 sold 0')
+run('for i = 1, 10 do buildings[i] = {GUID = 900401, Area = A, IsBlueprint = false} end take(900201, 70) play(2)')
+check('other mods: a new building costs a new good', parts(900201), '-60.0 built 70 sold 0')
+run('play(1, function() load(900207, 60) end) play(2)'); check('other mods: a ship takes a derived good', parts(900207), '-60.0 built 0 sold 0')
+check('other mods: the game is asked once per kind of building', run('return tostring(asked)'), '1')
 check('record: no errors', run('return table.concat(sent, " / ")'), '')
 import time; t = time.perf_counter()
 for _ in range(100): show('25000208', 'RefGuid = 2174 ')

@@ -24,6 +24,93 @@ if WBF == nil then
   for g, v in string.gmatch("23870=100,24200=50,24207=50,24161=100,30988=100,30989=100,87503=100,87504=50,87505=50,95030=100,30811=25,144989=100,145098=75,144996=100,145114=100,179435=100", "(%d+)=(%d+)") do events[tonumber(g)] = 1 - tonumber(v) / 100 end
   local cache = table.pack()
 
+  local function service(g)
+    if services[g] == nil then services[g] = try(function() return GetProductAssetData(g).IsAbstract end) == true end
+    return services[g]
+  end
+
+  -- Houses and workshops of other mods: the patch in assets.xml runs after those mods and lists all needs, all burners and
+  -- what is derived from what in assets nobody can build (see build.py). It replaces the tables above, which stay in use where it has nothing to say.
+  local learned = false
+  local function learn()
+    local owners, found, left = Static.Factory.GetOutputs(1980117010), table.pack(), 0
+    for _ in pairs(owners) do left = left + 1 end
+    for _ in pairs(Static.Factory.GetInputs(1980117010)) do left = left - 1 end
+    if not (left == 0) then return false end
+    for i, p in pairs(Static.Factory.GetInputs(1980117010)) do
+      local house, need, code = owners[i].Product.Guid, p.Product.Guid, p.Amount
+      local h = found[house]
+      if h == nil then
+        h = table.pack()
+        h.pop = owners[i].Amount
+        h.rates = table.pack()
+        h.locks = table.pack()
+        found[house] = h
+      end
+      -- last digit: 1 only with a boost, 2 the list refers to that of the house it is derived from; which entries it means is not told,
+      -- so all of them stay as they are and the new ones are added
+      if code % 10 > 1 then h.part = true end
+      local product = try(function() return GetProductFromNeed(need) end) or 0
+      if product == 0 then h.gaps = true else
+        local rate = math.floor(code / 10) / 10000000
+        if code % 2 == 1 then rate = -rate end
+        h.rates[product] = rate
+        h.locks[product] = need
+      end
+    end
+    try(function()
+      local list, any = table.pack(), false
+      for _, p in pairs(Static.Factory.GetOutputs(1980117011)) do list[p.Product.Guid] = true any = true end
+      if any then burners = list end
+    end)
+    local any = false
+    for house, h in pairs(found) do
+      if type(house) == "number" and not (h.gaps and houses[house]) then houses[house] = h any = true end
+    end
+    -- a derived house or workshop is like its base in everything the mod has not written down for it
+    try(function()
+      local from, level, own, settle = table.pack(), table.pack(), table.pack(), nil
+      for _, p in pairs(Static.Factory.GetInputs(1980117012)) do from[p.Product.Guid] = p.Amount end
+      for _, p in pairs(Static.Factory.GetOutputs(1980117012)) do
+        local g = p.Product.Guid
+        -- 0: the house has a list of needs of its own, even if there are no goods in it
+        if p.Amount > 0 then level[g] = p.Amount else own[g] = true end
+        any = true
+        -- a house of the game without any needs left: another mod has taken them away
+        if houses[g] and not found[g] then houses[g].rates = table.pack() end
+      end
+      -- the base first, it may be derived itself
+      settle = function(g)
+        local base, h = from[g], houses[g]
+        from[g] = nil
+        if base == nil then return h end
+        -- what the tables above say about the house does not count if it is derived
+        if not found[g] then h = nil end
+        local b = settle(base)
+        level[g] = level[g] or level[base]
+        if burners[base] then burners[g] = true end
+        if b == nil then
+          if h then h.pop = level[g] or h.pop end
+          return h
+        end
+        local new = table.pack()
+        new.pop = level[g] or b.pop
+        new.rates = (h or b).rates
+        new.locks = (h or b).locks
+        if own[g] and not h then new.rates = table.pack() end
+        if h and h.part then
+          for p, r in pairs(b.rates) do
+            if type(p) == "number" and h.rates[p] == nil then h.rates[p] = r h.locks[p] = b.locks[p] end
+          end
+        end
+        houses[g] = new
+        return new
+      end
+      for _, p in pairs(Static.Factory.GetInputs(1980117012)) do settle(p.Product.Guid) end
+    end)
+    return any
+  end
+
   -- full rate including boosts, but without what an incident takes away for a while: illness, unrest, fire, danger nearby
   local function percent(e) return (try(function() return tonumber((string.match(e.ProductivityIncrease, "%d+"))) end) or 0) / 100 end
   local function boost(f)
@@ -55,6 +142,7 @@ if WBF == nil then
     local c = table.pack()
     for _, k in ipairs(table.pack("gen", "genMax", "con", "conMax", "flow")) do c[k] = table.pack() end
     local owner = Participants.GetCurrentParticipantGUID
+    if not learned then learned = try(learn) == true end
 
     for _, o in pairs(factories or Scripts:GetObjectGroupByProperty(Properties.Factory7, owner)) do
       pcall(function()
@@ -105,7 +193,7 @@ if WBF == nil then
           if type(p) == "number" then
             local sat = tonumber(try(function() return area.Economy:GetSatisfaction(h.pop, p) end))
             local need = h.locks[p]
-            local off = (need and not (try(function() return Unlock:IsUnlocked(need) end) == true))
+            local off = (need and try(function() return Unlock:IsUnlocked(need) end) == false)
               or try(function() return Unlock:IsUnlocked(p) end) == false
               or try(function() return area.Economy:GetIsDistributionPaused(p, h.pop) end) == true
               or (r < 0 and (sat or 0) <= 0)
@@ -131,10 +219,11 @@ if WBF == nil then
   -- mode 1: island of the selected building, mode 2: island in view (build menu),
   -- mode 3: island a ship exchanges goods with; nothing outside the goods transfer window or on the ship's side of it
   -- result: 1 kind (0 nothing, 1 all rows, 2 import only), 2 production, 3 consumption, 4 balance, 5 import, 6 good,
-  -- 7 raw material of the building (set by the caller), 8 sold or built something, 9 tons sold, 10 tons built
-  local function none(g) return table.pack(0, "", "", "", "", g, 0, 0, "", "") end
+  -- 7 raw material of the building (set by the caller), 8 sold or built something, 9 tons sold, 10 tons built,
+  -- 11 stock known (cleared by the caller where the game shows it anyway), 12 stock and room of the island
+  local function none(g) return table.pack(0, "", "", "", "", g, 0, 0, "", "", 0, "") end
   WBF = function(mode, g)
-    if services[g] then return none(g) end
+    if service(g) then return none(g) end
     local area, aboard = nil, false
     if mode == 1 then area = try(function() local a = Selection.Object.Area if a.ID then return a end end) end
     if mode == 3 then
@@ -191,8 +280,13 @@ if WBF == nil then
     if aboard then kind = 0 end
     local extra = 0
     if kind > 0 and math.max(built or 0, sold or 0) >= 0.5 then extra = 1 end
+    local stock = try(function()
+      return string.format("%.0f/%.0f", tonumber(area.Economy:GetStorageAmount(g)), tonumber(area.Economy:GetStorageCapacity(g)))
+    end)
+    local known = 0
+    if kind > 0 and stock then known = 1 end
     return table.pack(kind, num(gen) .. "/" .. num(genMax), num(con) .. "/" .. num(conMax), text, import, g, 0,
-      extra, num(sold or 0) .. " t", num(built or 0) .. " t")
+      extra, num(sold or 0) .. " t", num(built or 0) .. " t", known, stock or "")
   end
 end
 
@@ -216,6 +310,36 @@ for guid, list in string.gmatch("149792:151704=0.5,2176=0.5,2178=0.5;153389:2174
     costs[tonumber(guid)] = c
 end
 
+-- goods of other mods, listed by the patch in assets.xml, and what the buildings of other mods cost
+local learned = false
+local function learn()
+    for _, p in pairs(Static.Factory.GetInputs(1980117011)) do
+        local g = p.Product.Guid
+        learned = true
+        if not listed[g] then goods[#goods + 1] = g listed[g] = true end
+    end
+    local again = true
+    while again do                  -- goods derived from others
+        again = false
+        for _, p in pairs(Static.Factory.GetInputs(1980117012)) do
+            local g = p.Product.Guid
+            if listed[p.Amount] and not listed[g] then goods[#goods + 1] = g listed[g] = true again = true end
+        end
+    end
+end
+local function price(guid)
+    if costs[guid] == nil then
+        local c = {}
+        pcall(function()
+            for _, p in pairs(ToolOneHelper:GetBuildCost(guid).Costs) do
+                if listed[p.ProductGUID] and p.Amount > 0 then c[p.ProductGUID] = p.Amount end
+            end
+        end)
+        costs[guid] = next(c) and c or false
+    end
+    return costs[guid]
+end
+
 local records, lists, houses, built, scan, due, queue = {}, {}, {}, {}, nil, 0, {}
 local cargo, loaded, ticks = {}, {}, 0   -- what each own ship carries; what they took on at each island since its last entry
 
@@ -230,6 +354,7 @@ end
 -- one part of the way through all buildings: which island has which factories, houses and buildings that cost goods
 local function look()
     if scan == nil then
+        if not learned then pcall(learn) end
         local owner = Participants.GetCurrentParticipantGUID
         scan = { at = 1, lists = {}, houses = {}, built = {}, all = {} }
         for _, o in pairs(Scripts:GetObjectGroupByProperty(Properties.Factory7, owner)) do scan.all[#scan.all + 1] = o end
@@ -250,7 +375,7 @@ local function look()
                 if not o.IsBlueprint and not o.Residence.IsAbandoned and not (try(function() return o.Health.IsRuinStateActive end) == true) then
                     count(scan.houses, id, o.GUID)
                 end
-            elseif costs[o.GUID] and not o.IsBlueprint then
+            elseif not o.IsBlueprint and price(o.GUID) then
                 count(scan.built, id, o.GUID)
             end
         end)
