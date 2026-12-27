@@ -64,6 +64,6 @@ The calculation is in [src/calc.lua](src/calc.lua), the record behind the import
 
 ## Licence
 
-[GPL-3.0](LICENSE), copyright (c) 2026 Pankraz01 (Tango). You may use, change and share it. Whoever shares it, changed or not, has to do so under the same licence and make the source code available.
+[GPL-3.0](LICENSE), copyright (c) 2026 Pankraz01 (Tango_CGN). You may use, change and share it. Whoever shares it, changed or not, has to do so under the same licence and make the source code available.
 
 This is a fan project, not made, supported or endorsed by Ubisoft. Anno and its pictures, including those in the screenshots, belong to Ubisoft and are not covered by this licence.
