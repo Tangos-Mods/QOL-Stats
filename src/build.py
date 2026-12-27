@@ -198,9 +198,9 @@ write('mod/qol-stats-tango/data/infotips/export.bin.xml', '<ModOps>\n' + '\n'.jo
 write('mod/qol-stats-tango/data/base/config/export/assets.xml',
       f'<ModOps>\n<ModOp Type="addNextSibling" GUID="115266">\n<Asset><Template>Text</Template><Values><Standard><GUID>{LABEL}</GUID>'
       f'<Name>QOL Stats Label</Name></Standard><Text><OasisId>{BALANCE_TEXT}</OasisId></Text></Values></Asset>\n</ModOp>\n{carriers(NEEDS, MORE, HEIRS, LABEL, "QOL Stats", "QolRow")}\n</ModOps>\n')
-write('mod/qol-stats-tango/LICENSE.txt', 'QOL Stats (Tango). Copyright (c) 2026 Pankraz01 (Tango). Source: https://github.com/Tangos-Mods/QOL-Stats\n\n' + (ROOT / 'LICENSE').read_text(encoding='utf-8'))
+write('mod/qol-stats-tango/LICENSE.txt', 'QOL Stats (Tango). Copyright (c) 2026 Pankraz01 (Tango_CGN). Source: https://github.com/Tangos-Mods/QOL-Stats\n\n' + (ROOT / 'LICENSE').read_text(encoding='utf-8'))
 # the record of what ships bring and take away; the tooltips ask it by its module name
-write('mod/qol-stats-tango/qol-stats-tango/qol-stats-tango.lua', '-- Copyright (c) 2026 Pankraz01 (Tango). GPL-3.0, see LICENSE.txt. Source: https://github.com/Tangos-Mods/QOL-Stats\n' + calc + '\n'
+write('mod/qol-stats-tango/qol-stats-tango/qol-stats-tango.lua', '-- Copyright (c) 2026 Pankraz01 (Tango_CGN). GPL-3.0, see LICENSE.txt. Source: https://github.com/Tangos-Mods/QOL-Stats\n' + calc + '\n'
       + (ROOT / 'src/trade.lua').read_text(encoding='utf-8').replace('@GOODS@', goods(sys.argv[1])).replace('@COSTS@', costs(sys.argv[1])).replace('@MORE@', str(MORE)).replace('@HEIRS@', str(HEIRS)))
 setup = {'RequiresNewGame': False, 'SafeToRemove': True, 'Multiplayer': True, 'Campaign': True}
 write('mod/qol-stats-tango/modinfo.json', json.dumps({

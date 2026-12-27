@@ -1,4 +1,4 @@
-QOL Stats (Tango). Copyright (c) 2026 Pankraz01 (Tango). Source: https://github.com/Tangos-Mods/QOL-Stats
+QOL Stats (Tango). Copyright (c) 2026 Pankraz01 (Tango_CGN). Source: https://github.com/Tangos-Mods/QOL-Stats
 
                     GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007
